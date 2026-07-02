@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QMEX Master Analysis Report</title>
+<style>
+  :root {
+    --bg:#0d1117; --surface:#161b22; --surface2:#1c2333; --border:#30363d;
+    --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --accent2:#a5d6ff;
+    --red:#f85149; --orange:#d29922; --yellow:#e3b341; --green:#3fb950;
+    --purple:#bc8cff; --pink:#ff7b93; --teal:#39d353;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; line-height:1.65; }
+
+  /* ── HERO ── */
+  .hero { background:linear-gradient(135deg,#0d1117 0%,#161b22 50%,#1a1f2e 100%); border-bottom:1px solid var(--border); padding:56px 48px 40px; position:relative; overflow:hidden; }
+  .hero::before { content:''; position:absolute; top:-80px; right:-80px; width:400px; height:400px; background:radial-gradient(circle,rgba(88,166,255,0.06) 0%,transparent 70%); pointer-events:none; }
+  .hero-tag { display:inline-flex; align-items:center; gap:6px; background:rgba(88,166,255,0.1); border:1px solid rgba(88,166,255,0.2); color:var(--accent); border-radius:20px; padding:4px 14px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; margin-bottom:20px; }
+  .hero h1 { font-size:42px; font-weight:900; letter-spacing:-0.04em; background:linear-gradient(135deg,#e6edf3 0%,#58a6ff 60%,#bc8cff 100%); -webkit-background-clip:text; -webkit-text-fill-color:transparent; line-height:1.1; }
+  .hero-sub { font-size:16px; color:var(--muted); margin-top:12px; max-width:640px; }
+  .hero-meta { display:flex; gap:24px; margin-top:28px; flex-wrap:wrap; }
+  .hero-meta-item { font-size:12px; color:var(--muted); display:flex; align-items:center; gap:6px; }
+  .hero-meta-item strong { color:var(--text); }
+
+  /* ── SCORE CARDS ── */
+  .scores { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; padding:32px 48px; background:var(--surface); border-bottom:1px solid var(--border); }
+  .score-card { background:var(--bg); border:1px solid var(--border); border-radius:16px; padding:20px; text-align:center; position:relative; overflow:hidden; transition:transform 0.2s; }
+  .score-card:hover { transform:translateY(-2px); }
+  .score-card::after { content:''; position:absolute; bottom:0; left:0; right:0; height:3px; }
+  .score-card.overall::after { background:linear-gradient(90deg,var(--red),var(--orange)); }
+  .score-card.arch::after { background:var(--red); }
+  .score-card.perf::after { background:var(--orange); }
+  .score-card.sec::after { background:var(--red); }
+  .score-card.ux::after { background:var(--yellow); }
+  .score-card.data::after { background:var(--orange); }
+  .score-num { font-size:44px; font-weight:900; line-height:1; }
+  .score-label { font-size:11px; text-transform:uppercase; letter-spacing:0.08em; color:var(--muted); margin-top:6px; }
+  .score-sub { font-size:10px; color:var(--muted); margin-top:4px; }
+  .c-red { color:var(--red); }
+  .c-orange { color:var(--orange); }
+  .c-yellow { color:var(--yellow); }
+  .c-green { color:var(--green); }
+
+  /* ── ISSUE COUNTERS ── */
+  .issue-bar { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; padding:20px 48px 0; }
+  .issue-count { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:16px 20px; display:flex; align-items:center; gap:16px; }
+  .issue-count .num { font-size:36px; font-weight:900; }
+  .issue-count .meta div:first-child { font-size:13px; font-weight:700; color:var(--text); }
+  .issue-count .meta div:last-child { font-size:11px; color:var(--muted); margin-top:2px; }
+  .ic-critical .num { color:var(--red); }
+  .ic-high .num { color:var(--orange); }
+  .ic-medium .num { color:var(--yellow); }
+  .ic-low .num { color:var(--green); }
+
+  /* ── LAYOUT ── */
+  .container { max-width:1200px; margin:0 auto; padding:0 48px 80px; }
+  .section { margin-top:48px; }
+  .section-header { display:flex; align-items:center; gap:12px; margin-bottom:20px; padding-bottom:12px; border-bottom:1px solid var(--border); }
+  .section-header h2 { font-size:22px; font-weight:800; }
+  .section-icon { font-size:24px; }
+  .section-badge { font-size:11px; font-weight:700; padding:3px 10px; border-radius:20px; text-transform:uppercase; }
+  .badge-critical { background:rgba(248,81,73,.15); color:var(--red); border:1px solid rgba(248,81,73,.2); }
+  .badge-high { background:rgba(210,153,34,.15); color:var(--orange); border:1px solid rgba(210,153,34,.2); }
+  .badge-medium { background:rgba(227,179,65,.15); color:var(--yellow); border:1px solid rgba(227,179,65,.2); }
+  .badge-low { background:rgba(63,185,80,.15); color:var(--green); border:1px solid rgba(63,185,80,.2); }
+  .badge-info { background:rgba(88,166,255,.1); color:var(--accent); border:1px solid rgba(88,166,255,.2); }
+
+  /* ── FINDING CARDS ── */
+  .findings { display:flex; flex-direction:column; gap:14px; }
+  .finding { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px 22px; border-left:3px solid transparent; transition:border-color 0.2s; }
+  .finding:hover { border-color:var(--accent); }
+  .finding.crit { border-left-color:var(--red); }
+  .finding.high { border-left-color:var(--orange); }
+  .finding.medium { border-left-color:var(--yellow); }
+  .finding.low { border-left-color:var(--green); }
+  .finding-head { display:flex; align-items:center; gap:10px; margin-bottom:8px; flex-wrap:wrap; }
+  .finding-id { font-family:'SF Mono','Fira Code',monospace; font-size:11px; font-weight:800; color:var(--muted); min-width:32px; }
+  .finding-title { font-weight:700; font-size:14px; flex:1; }
+  .file-tag { font-family:'SF Mono','Fira Code',monospace; font-size:11px; color:var(--accent); background:rgba(88,166,255,.08); padding:2px 8px; border-radius:4px; }
+  .line-tag { font-family:monospace; font-size:11px; color:var(--purple); background:rgba(188,140,255,.08); padding:2px 6px; border-radius:4px; }
+  .finding-desc { font-size:13px; color:var(--muted); margin-bottom:8px; line-height:1.6; }
+  .finding-fix { font-size:13px; color:#3fb950; }
+  .finding-fix::before { content:"→ Fix: "; font-weight:700; }
+  code { font-family:'SF Mono','Fira Code',monospace; font-size:11.5px; background:rgba(99,102,241,.12); color:var(--orange); padding:1px 5px; border-radius:4px; }
+
+  /* ── METRICS TABLE ── */
+  .metrics-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:24px; }
+  .metric-box { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:16px; }
+  .metric-box .label { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin-bottom:6px; }
+  .metric-box .value { font-size:28px; font-weight:900; }
+  .metric-box .note { font-size:11px; color:var(--muted); margin-top:4px; }
+  .metric-box.warn .value { color:var(--red); }
+  .metric-box.ok .value { color:var(--green); }
+  .metric-box.caution .value { color:var(--orange); }
+
+  /* ── DATA TABLE ── */
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { text-align:left; padding:10px 14px; background:var(--surface2); color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.05em; font-weight:700; }
+  td { padding:10px 14px; border-bottom:1px solid rgba(48,54,61,.6); }
+  tr:last-child td { border-bottom:none; }
+  tr:hover td { background:rgba(255,255,255,.02); }
+
+  /* ── ACTION PLAN ── */
+  .action-plan { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:28px 32px; margin-top:12px; }
+  .sprint { margin-bottom:28px; }
+  .sprint:last-child { margin-bottom:0; }
+  .sprint-head { display:flex; align-items:center; gap:12px; margin-bottom:14px; }
+  .sprint-num { width:32px; height:32px; background:var(--accent); color:var(--bg); border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:900; flex-shrink:0; }
+  .sprint-head h3 { font-size:15px; font-weight:800; }
+  .sprint-head .est { font-size:12px; color:var(--muted); margin-left:auto; background:var(--surface2); padding:3px 10px; border-radius:6px; }
+  .task-list { display:flex; flex-direction:column; gap:8px; }
+  .task-item { display:flex; align-items:flex-start; gap:10px; padding:10px 14px; background:var(--bg); border-radius:8px; border:1px solid var(--border); font-size:13px; }
+  .task-item .sev { min-width:20px; font-size:10px; font-weight:800; padding:2px 6px; border-radius:4px; text-align:center; flex-shrink:0; margin-top:1px; }
+  .t-c { background:rgba(248,81,73,.15); color:var(--red); }
+  .t-h { background:rgba(210,153,34,.15); color:var(--orange); }
+  .t-m { background:rgba(227,179,65,.15); color:var(--yellow); }
+  .t-l { background:rgba(63,185,80,.15); color:var(--green); }
+
+  /* ── POSITIVE FINDINGS ── */
+  .positives { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
+  .positive { background:rgba(63,185,80,.05); border:1px solid rgba(63,185,80,.15); border-radius:10px; padding:12px 16px; font-size:13px; color:var(--green); display:flex; gap:8px; align-items:flex-start; }
+  .positive::before { content:"✓"; font-weight:900; flex-shrink:0; }
+
+  /* ── STAT ROW ── */
+  .stat-row { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px; }
+  .stat-pill { background:var(--surface2); border:1px solid var(--border); border-radius:8px; padding:8px 14px; font-size:12px; }
+  .stat-pill strong { color:var(--accent); }
+
+  /* ── FOOTER ── */
+  footer { text-align:center; color:var(--muted); font-size:12px; padding:32px; border-top:1px solid var(--border); }
+</style>
+</head>
+<body>
+
+<!-- ══════════ HERO ══════════ -->
+<div class="hero">
+  <div class="hero-tag">⚡ Expert Analysis</div>
+  <h1>QMEX Master Analysis Report</h1>
+  <p class="hero-sub">Full-spectrum audit covering Architecture · Performance · Security · UX/Accessibility · Data Integrity. Every file, every function, every risk.</p>
+  <div class="hero-meta">
+    <div class="hero-meta-item">📅 <strong>March 27, 2026</strong></div>
+    <div class="hero-meta-item">📁 <strong>5,642</strong> lines · App.jsx alone</div>
+    <div class="hero-meta-item">🧩 <strong>72</strong> components analysed</div>
+    <div class="hero-meta-item">🔍 <strong>5</strong> analysis dimensions</div>
+    <div class="hero-meta-item">🐛 <strong>87</strong> total issues found</div>
+  </div>
+</div>
+
+<!-- ══════════ SCORES ══════════ -->
+<div class="scores">
+  <div class="score-card overall">
+    <div class="score-num c-orange">47<span style="font-size:22px">/100</span></div>
+    <div class="score-label">Overall Health</div>
+    <div class="score-sub">Needs significant work</div>
+  </div>
+  <div class="score-card arch">
+    <div class="score-num c-red">28<span style="font-size:18px">/100</span></div>
+    <div class="score-label">Architecture</div>
+    <div class="score-sub">Monolithic · unsustainable</div>
+  </div>
+  <div class="score-card perf">
+    <div class="score-num c-orange">52<span style="font-size:18px">/100</span></div>
+    <div class="score-label">Performance</div>
+    <div class="score-sub">Memory leaks · no virtualization</div>
+  </div>
+  <div class="score-card sec">
+    <div class="score-num c-red">38<span style="font-size:18px">/100</span></div>
+    <div class="score-label">Security</div>
+    <div class="score-sub">API keys exposed · rule gaps</div>
+  </div>
+  <div class="score-card ux">
+    <div class="score-num c-yellow">42<span style="font-size:18px">/100</span></div>
+    <div class="score-label">UX / Accessibility</div>
+    <div class="score-sub">Fails WCAG 2.1 AA</div>
+  </div>
+</div>
+
+<!-- ══════════ ISSUE COUNTERS ══════════ -->
+<div class="issue-bar">
+  <div class="issue-count ic-critical">
+    <div class="num">18</div>
+    <div class="meta"><div>Critical Issues</div><div>App-breaking / data loss risk</div></div>
+  </div>
+  <div class="issue-count ic-high">
+    <div class="num">26</div>
+    <div class="meta"><div>High Issues</div><div>Silent failures / corruption</div></div>
+  </div>
+  <div class="issue-count ic-medium">
+    <div class="num">31</div>
+    <div class="meta"><div>Medium Issues</div><div>Incorrect behavior / edge cases</div></div>
+  </div>
+  <div class="issue-count ic-low">
+    <div class="num">12</div>
+    <div class="meta"><div>Low Issues</div><div>Polish / best practices</div></div>
+  </div>
+</div>
+
+<div class="container">
+
+<!-- ══════════ SECTION 1: ARCHITECTURE ══════════ -->
+<div class="section">
+  <div class="section-header">
+    <span class="section-icon">🏗️</span>
+    <h2>Architecture Analysis</h2>
+    <span class="section-badge badge-critical">Score: 28/100 — Critical</span>
+  </div>
+
+  <div class="metrics-grid">
+    <div class="metric-box warn">
+      <div class="label">App.jsx Total Lines</div>
+      <div class="value">5,642</div>
+      <div class="note">Should be ≤ 300 lines max</div>
+    </div>
+    <div class="metric-box warn">
+      <div class="label">useState Hooks in One Component</div>
+      <div class="value">125</div>
+      <div class="note">Should be split into contexts</div>
+    </div>
+    <div class="metric-box warn">
+      <div class="label">Props Drilled into MainApp</div>
+      <div class="value">143</div>
+      <div class="note">Anti-pattern. Max recommended: 10</div>
+    </div>
+    <div class="metric-box caution">
+      <div class="label">useEffect Hooks</div>
+      <div class="value">24</div>
+      <div class="note">Multiple with incomplete deps</div>
+    </div>
+    <div class="metric-box caution">
+      <div class="label">Total Components</div>
+      <div class="value">72</div>
+      <div class="note">FinanceHub alone: 1,629 lines</div>
+    </div>
+    <div class="metric-box ok">
+      <div class="label">Circular Dependencies</div>
+      <div class="value">0</div>
+      <div class="note">Clean hierarchical imports</div>
+    </div>
+  </div>
+
+  <div class="findings">
+    <div class="finding crit">
+      <div class="finding-head">
+        <span class="finding-id">A1</span>
+        <span class="finding-title">App.jsx is a 5,642-line monolith — unmaintainable</span>
+        <span class="section-badge badge-critical">Critical</span>
+        <span class="file-tag">App.jsx</span>
+      </div>
+      <div class="finding-desc">A single React component holds 125 state variables, 24 effects, 278 arrow functions, 32 Firestore listeners, 30+ CRUD handlers, and all screen components. Every single state change triggers a full re-render of the entire application. No professional team can maintain this at scale — adding one feature requires understanding 5,000+ lines of context.</div>
+      <div class="finding-fix">Split into: AppAuth.jsx (auth logic) + AppData.jsx (Firestore hooks) + AppRouter.jsx (routing). Extract state into 4 Context providers: DataContext, UserContext, UIContext, HandlersContext.</div>
+    </div>
+
+    <div class="finding crit">
+      <div class="finding-head">
+        <span class="finding-id">A2</span>
+        <span class="finding-title">MainApp receives 143 props — extreme prop drilling</span>
+        <span class="section-badge badge-critical">Critical</span>
+        <span class="file-tag">MainApp.jsx</span>
+        <span class="line-tag">Lines 92–113</span>
+      </div>
+      <div class="finding-desc">The MainApp component's function signature spans 21 lines with 143 destructured props. This means changing any state variable name in App.jsx requires touching App.jsx, MainApp.jsx, AND every screen that receives it — a change in 3+ places for every small refactor.</div>
+      <div class="finding-fix">Replace prop drilling with React Context. Components consume only what they need via useContext(DataContext).</div>
+    </div>
+
+    <div class="finding crit">
+      <div class="finding-head">
+        <span class="finding-id">A3</span>
+        <span class="finding-title">125 useState in one component — full re-render on every state change</span>
+        <span class="section-badge badge-critical">Critical</span>
+        <span class="file-tag">App.jsx</span>
+        <span class="line-tag">Lines 237–339</span>
+      </div>
+      <div class="finding-desc">When <code>setIsLoading(true)</code> is called, React re-renders the 5,642-line component and all 143 child props. Updating the search box re-renders the entire payroll screen. This causes unnecessary rendering of every single screen component on routine UI interactions.</div>
+      <div class="finding-fix">Migrate to useReducer + Context per domain. Or use Zustand for lightweight global state without prop drilling.</div>
+    </div>
+
+    <div class="finding high">
+      <div class="finding-head">
+        <span class="finding-id">A4</span>
+        <span class="finding-title">FinanceHub.jsx is 1,629 lines — second monolith</span>
+        <span class="section-badge badge-high">High</span>
+        <span class="file-tag">components/FinanceHub.jsx</span>
+      </div>
+      <div class="finding-desc">FinanceHub mixes Invoicing, Expenses, Payroll, Purchases, Quotations, Vendors and more into one file. 42 useState hooks, 1 useEffect. Every finance feature depends on every other finance feature's state.</div>
+      <div class="finding-fix">Split into: InvoiceModule.jsx, ExpenseModule.jsx, PayrollModule.jsx, VendorModule.jsx, with shared FinanceContext.</div>
+    </div>
+
+    <div class="finding high">
+      <div class="finding-head">
+        <span class="finding-id">A5</span>
+        <span class="finding-title">No code splitting — entire app loads on first paint</span>
+        <span class="section-badge badge-high">High</span>
+        <span class="file-tag">MainApp.jsx</span>
+      </div>
+      <div class="finding-desc">All 72 components are imported statically at the top of their files. A client-portal user loading <code>/client</code> downloads the entire admin dashboard, all analytics, all finance screens — everything. Initial JS bundle is extremely large.</div>
+      <div class="finding-fix">Use <code>React.lazy()</code> + <code>Suspense</code> on route-level components. Each screen loads only when navigated to.</div>
+    </div>
+
+    <div class="finding medium">
+      <div class="finding-head">
+        <span class="finding-id">A6</span>
+        <span class="finding-title">useEffect with 6-dep array re-runs on every task/invoice change</span>
+        <span class="section-badge badge-medium">Medium</span>
+        <span class="file-tag">App.jsx</span>
+        <span class="line-tag">Line 663</span>
+      </div>
+      <div class="finding-desc">The automation engine useEffect depends on <code>[tasks, invoices, projects, automations, currentAdminId, currentUser]</code>. Whenever ANY task changes in Firestore, this effect re-runs — re-registering the 60s interval unnecessarily.</div>
+      <div class="finding-fix">The ref-based pattern already fixes data staleness. Remove data arrays from deps, keep only <code>[currentAdminId, currentUser?.id]</code>.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ SECTION 2: PERFORMANCE ══════════ -->
+<div class="section">
+  <div class="section-header">
+    <span class="section-icon">⚡</span>
+    <h2>Performance Analysis</h2>
+    <span class="section-badge badge-high">Score: 52/100 — High Risk</span>
+  </div>
+
+  <div class="findings">
+    <div class="finding crit">
+      <div class="finding-head">
+        <span class="finding-id">P1</span>
+        <span class="finding-title">4 setTimeout calls without cleanup — memory leak</span>
+        <span class="section-badge badge-critical">Critical</span>
+        <span class="file-tag">App.jsx</span>
+        <span class="line-tag">Lines 1198, 2979, 4875, 5207</span>
+      </div>
+      <div class="finding-desc"><code>setTimeout(() => ..., 2000)</code> calls in logout handler, attendance sync, profile update, and employee registration are never stored or cleared. If the user navigates away before the timer fires, the callback runs on an unmounted component — causing state updates on dead components and potential crashes.</div>
+      <div class="finding-fix">Store each timer: <code>const t = setTimeout(...)</code> and clear in cleanup: <code>return () => clearTimeout(t)</code>. Or use <code>useRef</code> to persist the timer ID.</div>
+    </div>
+
+    <div class="finding crit">
+      <div class="finding-head">
+        <span class="finding-id">P2</span>
+        <span class="finding-title">Entire <code>users</code> array saved to localStorage on every change</span>
+        <span class="section-badge badge-critical">Critical</span>
+        <span class="file-tag">App.jsx</span>
+        <span class="line-tag">Line 311</span>
+      </div>
+      <div class="finding-desc"><code>useEffect(() => { localStorage.setItem('qmex_users', JSON.stringify(users)); }, [users])</code> — With 100+ users, each containing name, email, role, salary, etc., this serializes and writes megabytes to localStorage on EVERY user collection change (including real-time Firestore updates). LocalStorage has a 5MB browser limit — this will crash the app with <code>QuotaExceededError</code>.</div>
+      <div class="finding-fix">Remove this entirely. Users are already in Firestore and React state. If offline support is needed, use Firestore's built-in <code>persistentLocalCache()</code> (already configured in firebase.js).</div>
+    </div>
+
+    <div class="finding crit">
+      <div class="finding-head">
+        <span class="finding-id">P3</span>
+        <span class="finding-title">No pagination or virtualization on any data list</span>
+        <span class="section-badge badge-critical">Critical</span>
+        <span class="file-tag">TasksScreenV2, ClientsScreen, FinanceHub, DashboardScreen</span>
+      </div>
+      <div class="finding-desc">All tasks, users, invoices, and clients are fetched and rendered in full. With a realistic production dataset (500 tasks, 200 users, 1000 invoices), the DOM will contain thousands of nodes, causing 10-30 second render times and browser tab crashes on low-end devices.</div>
+      <div class="finding-fix">Add Firestore <code>limit()</code> with "Load More" buttons (already partially done for tasks/invoices). Add virtual scrolling via <code>react-window</code> for long lists.</div>
+    </div>
+
+    <div class="finding high">
+      <div class="finding-head">
+        <span class="finding-id">P4</span>
+        <span class="finding-title">32 concurrent Firestore listeners — excessive resource usage</span>
+        <span class="section-badge badge-high">High</span>
+        <span class="file-tag">App.jsx</span>
+        <span class="line-tag">Lines 488–645</span>
+      </div>
+      <div class="finding-desc">The app opens 32 <code>onSnapshot</code> listeners simultaneously on login, regardless of which screen is active. A client viewing their portal has live listeners on audit logs, vendor records, shoot schedules, content calendars — data they can never access. Each listener consumes a WebSocket connection and bandwidth.</div>
+      <div class="finding-fix">Lazy-load listeners when routes are first accessed. Use role-based listener groups: client users get 4 listeners, employees get 12, admins get all 32.</div>
+    </div>
+
+    <div class="finding high">
+      <div class="finding-head">
+        <span class="finding-id">P5</span>
+        <span class="finding-title">356+ inline style objects recreated on every render</span>
+        <span class="section-badge badge-high">High</span>
+        <span class="file-tag">ClientsScreen.jsx (256), App.jsx (100+)</span>
+      </div>
+      <div class="finding-desc"><code>style={{ padding: 12, margin: 8 }}</code> creates a new object reference on every render. React sees a new object and re-renders the child even if the values are identical. With 256 inline styles in ClientsScreen alone, every parent state change triggers 256 unnecessary object allocations.</div>
+      <div class="finding-fix">Move static styles to <code>const styles = {}</code> outside the component or use CSS classes. Only keep truly dynamic values inline.</div>
+    </div>
+
+    <div class="finding high">
+      <div class="finding-head">
+        <span class="finding-id">P6</span>
+        <span class="finding-title">Expensive filters (.filter/.map) computed on every render — no useMemo</span>
+        <span class="section-badge badge-high">High</span>
+        <span class="file-tag">ChatScreen.jsx (L592–593), ClientsScreen.jsx (L11)</span>
+      </div>
+      <div class="finding-desc"><code>const displayedMessages = allMessages.filter(m => m.text.toLowerCase().includes(search))</code> runs on every render of ChatScreen. In an active chat with 1000+ messages, this is O(n) string search on every keystroke, scroll, or unrelated state change.</div>
+      <div class="finding-fix">Wrap in <code>useMemo</code>: <code>const displayedMessages = useMemo(() => allMessages.filter(...), [allMessages, search])</code>.</div>
+    </div>
+
+    <div class="finding medium">
+      <div class="finding-head">
+        <span class="finding-id">P7</span>
+        <span class="finding-title">Base64 image stored in Firestore document — document size limit risk</span>
+        <span class="section-badge badge-medium">Medium</span>
+        <span class="file-tag">SettingsScreen.jsx</span>
+        <span class="line-tag">Line 210</span>
+      </div>
+      <div class="finding-desc">The logo is read as a base64 data URL and stored directly in the <code>settings</code> Firestore document. A 500KB PNG becomes ~700KB base64. Firestore document limit is 1MB. Exceeding this silently fails the write. All other settings data is lost.</div>
+      <div class="finding-fix">Use Firebase Storage to store images. Save only the download URL in Firestore.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ SECTION 3: SECURITY ══════════ -->
+<div class="section">
+  <div class="section-header">
+    <span class="section-icon">🔒</span>
+    <h2>Security Analysis</h2>
+    <span class="section-badge badge-critical">Score: 38/100 — Critical</span>
+  </div>
+
+  <div class="findings">
+    <div class="finding crit">
+      <div class="finding-head">
+        <span class="finding-id">S1</span>
+        <span class="finding-title">Firebase API keys and Gemini key exposed in .env file</span>
+        <span class="section-badge badge-critical">URGENT</span>
+        <span class="file-tag">.env</span>
+        <span class="line-tag">Lines 1–9</span>
+      </div>
+      <div class="finding-desc">The <code>.env</code> file contains live production credentials: Firebase API key (<code>AIzaSyBIISJVx2a_W6ZsAdB-H0eemfWDjB2IUZc</code>), Gemini API key, and FCM VAPID key. If this file is committed to git, all credentials are publicly accessible. The Gemini API key alone can incur unlimited charges. Anyone with these keys can read/write your Firestore database (within Firestore rules limits).</div>
+      <div class="finding-fix">1. Rotate ALL keys immediately in Firebase Console + Google AI Studio. 2. Add <code>.env</code> to <code>.gitignore</code> NOW. 3. Restrict Firebase API key to specific HTTP referrers in Google Cloud Console. 4. Enable Firebase App Check for additional verification.</div>
+    </div>
+
+    <div class="finding crit">
+      <div class="finding-head">
+        <span class="finding-id">S2</span>
+        <span class="finding-title">Any authenticated user can write to reports, documents, notifications collections</span>
+        <span class="section-badge badge-critical">Critical</span>
+        <span class="file-tag">firestore.rules</span>
+        <span class="line-tag">Lines 135, 224, 339</span>
+      </div>
+      <div class="finding-desc"><code>allow create: if isSignedIn();</code> on reports and documents means any logged-in user (including clients) can create documents with any <code>adminId</code>, injecting data into other branches. The notifications rule lets any user create a notification targeting any other user with arbitrary content.</div>
+      <div class="finding-fix">Add field-level validation: <code>request.resource.data.adminId == getUserData().adminId</code>. For notifications: <code>request.resource.data.adminId == getUserData().adminId</code>.</div>
+    </div>
+
+    <div class="finding crit">
+      <div class="finding-head">
+        <span class="finding-id">S3</span>
+        <span class="finding-title">Users can update their own role, adminId, ownerId fields</span>
+        <span class="section-badge badge-critical">Critical</span>
+        <span class="file-tag">firestore.rules</span>
+        <span class="line-tag">Lines 62–66</span>
+      </div>
+      <div class="finding-desc">The user self-update rule allows writing to their own document with no field restrictions. A determined user can call <code>updateDoc(doc(db, "users", userId), { role: "admin" })</code> and escalate their own privileges. Client-side code won't stop a direct Firestore API call.</div>
+      <div class="finding-fix">Add: <code>&& !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role','adminId','ownerId'])</code> to the self-update rule.</div>
+    </div>
+
+    <div class="finding crit">
+      <div class="finding-head">
+        <span class="finding-id">S4</span>
+        <span class="finding-title">File upload: no size/type validation — crash and storage exploit risk</span>
+        <span class="section-badge badge-critical">Critical</span>
+        <span class="file-tag">SettingsScreen.jsx</span>
+        <span class="line-tag">Line 210</span>
+      </div>
+      <div class="finding-desc"><code>accept="image/*"</code> is client-side only — bypassed by modifying the request. No file size check means a 100MB file gets read into memory as base64, crashing the browser tab. The file is stored in Firestore (1MB limit) so writes silently fail for any image > ~700KB.</div>
+      <div class="finding-fix">Add: <code>if (file.size > 2_000_000) return alert('Max 2MB');</code> and validate MIME type. Migrate to Firebase Storage for actual file hosting.</div>
+    </div>
+
+    <div class="finding high">
+      <div class="finding-head">
+        <span class="finding-id">S5</span>
+        <span class="finding-title">Attendance and TimeLog rules have no adminId field enforcement</span>
+        <span class="section-badge badge-high">High</span>
+        <span class="file-tag">firestore.rules</span>
+        <span class="line-tag">Lines 187, 198–201</span>
+      </div>
+      <div class="finding-desc"><code>allow create, update: if isSignedIn();</code> on attendance means any employee can create fake attendance records with any <code>adminId</code>, polluting other branches' data. They can mark themselves present for days they were absent.</div>
+      <div class="finding-fix">Restrict to: <code>request.resource.data.userId == request.auth.uid && request.resource.data.adminId == getUserData().adminId</code>.</div>
+    </div>
+
+    <div class="finding high">
+      <div class="finding-head">
+        <span class="finding-id">S6</span>
+        <span class="finding-title">Role checks are client-side only — Firestore rules don't enforce dashboard access</span>
+        <span class="section-badge badge-high">High</span>
+        <span class="file-tag">MainApp.jsx, utils/accessControl.js</span>
+        <span class="line-tag">Lines 404–415</span>
+      </div>
+      <div class="finding-desc">Route protection happens via <code>canAccessRoute(currentUser, routeId)</code> which reads <code>currentUser.role</code> from React state. An attacker who manipulates state (via browser DevTools) can access any screen. The actual data fetched is limited by Firestore rules, but the UI renders confidently with wrong data.</div>
+      <div class="finding-fix">Verify role from Firestore on sensitive screens: re-fetch the user doc and compare rather than trusting cached state.</div>
+    </div>
+
+    <div class="finding medium">
+      <div class="finding-head">
+        <span class="finding-id">S7</span>
+        <span class="finding-title">No rate limiting on any Firestore collection</span>
+        <span class="section-badge badge-medium">Medium</span>
+        <span class="file-tag">firestore.rules</span>
+      </div>
+      <div class="finding-desc">A malicious authenticated user can programmatically write thousands of documents per second to reports, documents, or notifications collections. Firestore charges per write — this is a direct billing attack vector.</div>
+      <div class="finding-fix">Implement rate limiting via Cloud Functions or use Firebase App Check to require valid app attestation before allowing writes.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ SECTION 4: UX & ACCESSIBILITY ══════════ -->
+<div class="section">
+  <div class="section-header">
+    <span class="section-icon">♿</span>
+    <h2>UX & Accessibility</h2>
+    <span class="section-badge badge-medium">Score: 42/100 — Fails WCAG 2.1 AA</span>
+  </div>
+
+  <div class="findings">
+    <div class="finding crit">
+      <div class="finding-head">
+        <span class="finding-id">U1</span>
+        <span class="finding-title">All modals missing role="dialog", aria-modal, focus trap, Escape key</span>
+        <span class="section-badge badge-critical">Critical</span>
+        <span class="file-tag">Modal.jsx, CreateTaskModal.jsx, TaskDetailModal.jsx, FinanceHub.jsx</span>
+      </div>
+      <div class="finding-desc">20+ modal components have no <code>role="dialog"</code>, no <code>aria-modal="true"</code>, no <code>aria-label</code>, no focus trapping, and no <code>Escape</code> key handler. Screen readers cannot identify them as dialogs, and keyboard-only users cannot close them or navigate within them. Tab key skips through the entire background page.</div>
+      <div class="finding-fix">Add to all modal containers: <code>role="dialog" aria-modal="true" aria-label="Dialog Title"</code>. Add <code>useEffect</code> to trap focus and handle <code>Escape</code> key. Restore focus to trigger element on close.</div>
+    </div>
+
+    <div class="finding crit">
+      <div class="finding-head">
+        <span class="finding-id">U2</span>
+        <span class="finding-title">Destructive actions (delete project, message, branch) have no confirmation</span>
+        <span class="section-badge badge-critical">Critical</span>
+        <span class="file-tag">ProjectsScreen, ChatScreen, BranchManagementScreen</span>
+      </div>
+      <div class="finding-desc">Several delete operations fire immediately on button click with no confirmation dialog. A misclick permanently deletes a project with all its tasks and history. This violates Nielsen's "Error Prevention" heuristic and is a common user complaint in enterprise software.</div>
+      <div class="finding-fix">Add a confirmation modal or <code>window.confirm()</code> (already used in some places) consistently to ALL destructive actions: delete project, delete message, deactivate branch, remove team member.</div>
+    </div>
+
+    <div class="finding high">
+      <div class="finding-head">
+        <span class="finding-id">U3</span>
+        <span class="finding-title">Buttons not disabled during async operations — double-submit risk</span>
+        <span class="section-badge badge-high">High</span>
+        <span class="file-tag">CreateTaskModal.jsx, FinanceHub.jsx, LeaveScreen.jsx</span>
+      </div>
+      <div class="finding-desc">Submit buttons remain enabled while Firestore writes are in progress. Users can click "Create Task" 5 times and get 5 duplicate tasks. Invoice "Submit" can fire 3 times. The <code>isLoading</code> state exists but isn't consistently applied to <code>disabled</code> props on submit buttons.</div>
+      <div class="finding-fix">Add <code>disabled={isLoading}</code> and visual feedback (spinner) to every submit button in every form. The <code>isLoading</code> state already exists — just needs consistent wiring.</div>
+    </div>
+
+    <div class="finding high">
+      <div class="finding-head">
+        <span class="finding-id">U4</span>
+        <span class="finding-title">Sidebar navigation inaccessible by keyboard</span>
+        <span class="section-badge badge-high">High</span>
+        <span class="file-tag">MainApp.jsx</span>
+        <span class="line-tag">Lines 200–280</span>
+      </div>
+      <div class="finding-desc">Sidebar menu items are <code>&lt;div&gt;</code> elements with <code>onClick</code> but no <code>tabIndex</code>, no <code>role="button"</code>, no <code>onKeyDown</code>. Keyboard-only users cannot navigate the app at all. This is a WCAG 2.1 Level A failure (Success Criterion 2.1.1).</div>
+      <div class="finding-fix">Change menu items to <code>&lt;button&gt;</code> elements or add <code>tabIndex={0}</code>, <code>role="button"</code>, and <code>onKeyDown={(e) => e.key === 'Enter' && handleNav()}</code>.</div>
+    </div>
+
+    <div class="finding high">
+      <div class="finding-head">
+        <span class="finding-id">U5</span>
+        <span class="finding-title">Hardcoded pixel widths break mobile — 280px sidebar, 440px modals</span>
+        <span class="section-badge badge-high">High</span>
+        <span class="file-tag">MainApp.jsx, CreateTaskModal.jsx, TaskDetailModal.jsx</span>
+      </div>
+      <div class="finding-desc">The sidebar is hardcoded at <code>width: 280px</code>. Modal containers use <code>width: 500px</code> and <code>width: 440px</code> without responsive breakpoints. On a 375px iPhone screen, modals overflow horizontally. The app is essentially unusable on phones.</div>
+      <div class="finding-fix">Use <code>maxWidth</code> with <code>width: '100%'</code> on modals. Add a CSS media query to collapse the sidebar on mobile with a hamburger toggle.</div>
+    </div>
+
+    <div class="finding medium">
+      <div class="finding-head">
+        <span class="finding-id">U6</span>
+        <span class="finding-title">Form errors not accessible to screen readers — no aria-live</span>
+        <span class="section-badge badge-medium">Medium</span>
+        <span class="file-tag">CreateTaskModal.jsx, FinanceHub.jsx</span>
+      </div>
+      <div class="finding-desc">Inline validation errors (red text below inputs) are not linked to their inputs via <code>aria-describedby</code> and are not in an <code>aria-live</code> region. Screen readers don't announce errors when they appear. This fails WCAG 2.1 SC 3.3.1 (Error Identification).</div>
+      <div class="finding-fix">Add <code>aria-describedby="title-error"</code> to each input and <code>id="title-error" role="alert"</code> to each error element.</div>
+    </div>
+
+    <div class="finding medium">
+      <div class="finding-head">
+        <span class="finding-id">U7</span>
+        <span class="finding-title">Color contrast failures — opacity-reduced text on var(--bg)</span>
+        <span class="section-badge badge-medium">Medium</span>
+        <span class="file-tag">Multiple components</span>
+      </div>
+      <div class="finding-desc">Section headers and labels use <code>opacity: 0.5</code> on already muted text colors. On dark backgrounds, this produces contrast ratios below the WCAG AA minimum of 4.5:1. Navigation labels, form hints, and card subtitles are all affected.</div>
+      <div class="finding-fix">Replace opacity-reduced text with explicit color values from the CSS variable system (e.g., <code>var(--text-muted)</code> at full opacity instead of <code>opacity: 0.6</code>).</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ SECTION 5: DATA INTEGRITY ══════════ -->
+<div class="section">
+  <div class="section-header">
+    <span class="section-icon">🗄️</span>
+    <h2>Data Integrity & Business Logic</h2>
+    <span class="section-badge badge-high">Score: 54/100 — High Risk</span>
+  </div>
+
+  <div class="findings">
+    <div class="finding crit">
+      <div class="finding-head">
+        <span class="finding-id">D1</span>
+        <span class="finding-title">Date string comparison instead of Date objects — invoices wrongly marked overdue</span>
+        <span class="section-badge badge-critical">Critical</span>
+        <span class="file-tag">FinanceHub.jsx</span>
+        <span class="line-tag">Lines 131, 138</span>
+      </div>
+      <div class="finding-desc"><code>"2025-12-31" &lt; "2025-02-01"</code> evaluates as <code>false</code> with string comparison (correct by accident), but <code>"2025-9-01" &lt; "2025-10-01"</code> evaluates as <code>false</code> (WRONG — "9" > "1" alphabetically). Single-digit months break invoice overdue detection. Financial reports become unreliable.</div>
+      <div class="finding-fix">Use <code>new Date(dueDate) &lt; new Date()</code> for all date comparisons. Store dates as ISO 8601 strings (<code>YYYY-MM-DD</code>) consistently.</div>
+    </div>
+
+    <div class="finding crit">
+      <div class="finding-head">
+        <span class="finding-id">D2</span>
+        <span class="finding-title">Leave approval is non-atomic — race condition desynchronizes balance + attendance</span>
+        <span class="section-badge badge-critical">Critical</span>
+        <span class="file-tag">App.jsx</span>
+        <span class="line-tag">Lines 1486–1501</span>
+      </div>
+      <div class="finding-desc">Leave approval performs 3 sequential async operations: (1) update leave status, (2) mark attendance days, (3) decrement leave balance. If operation 2 or 3 fails mid-way (network error, Firestore rule violation), the leave is approved but attendance and balance are wrong. This is a partial write — the system is now in an inconsistent state with no recovery path.</div>
+      <div class="finding-fix">Combine all 3 operations into a single <code>writeBatch()</code>. If any operation fails, the entire batch rolls back atomically.</div>
+    </div>
+
+    <div class="finding crit">
+      <div class="finding-head">
+        <span class="finding-id">D3</span>
+        <span class="finding-title">Task creation performs 3 separate Firestore writes — partial failure risk</span>
+        <span class="section-badge badge-critical">Critical</span>
+        <span class="file-tag">App.jsx</span>
+        <span class="line-tag">Lines 1343–1364</span>
+      </div>
+      <div class="finding-desc">Creating a task writes to: (1) <code>tasks</code> collection, (2) <code>taskTracker</code> collection, (3) optionally <code>taskTemplates</code>. If write 1 succeeds but write 2 fails, a task exists without a tracker record. The analytics and time-tracking features break for that task silently.</div>
+      <div class="finding-fix">Use a single <code>writeBatch</code> to write all 3 documents atomically.</div>
+    </div>
+
+    <div class="finding high">
+      <div class="finding-head">
+        <span class="finding-id">D4</span>
+        <span class="finding-title">deleteProject leaves taskTracker orphans — analytics data leak</span>
+        <span class="section-badge badge-high">High</span>
+        <span class="file-path">App.jsx</span>
+        <span class="line-tag">Lines 1761–1768</span>
+      </div>
+      <div class="finding-desc">deleteProject uses <code>writeBatch</code> to cascade-delete tasks — but it only deletes from the <code>tasks</code> collection. The corresponding <code>taskTracker</code> records for those tasks are never deleted. Over time, taskTracker accumulates thousands of orphaned records from deleted projects, causing inaccurate analytics.</div>
+      <div class="finding-fix">Add <code>batch.delete(doc(db, "taskTracker", t.id))</code> inside the task cascade loop.</div>
+    </div>
+
+    <div class="finding high">
+      <div class="finding-head">
+        <span class="finding-id">D5</span>
+        <span class="finding-title">Invoice creation has no field validation — negative amounts, empty invoices</span>
+        <span class="section-badge badge-high">High</span>
+        <span class="file-tag">FinanceHub.jsx / App.jsx</span>
+        <span class="line-tag">Lines 1855–1857</span>
+      </div>
+      <div class="finding-desc">Invoices can be created with zero line items, blank invoice numbers, and negative unit prices. No validation before the Firestore write. This produces invoices with <code>total: 0</code> or <code>NaN</code> that corrupt financial reports and tax calculations.</div>
+      <div class="finding-fix">Add pre-submit validation: require at least 1 line item, invoice number must be non-empty, all amounts must be positive numbers.</div>
+    </div>
+
+    <div class="finding high">
+      <div class="finding-head">
+        <span class="finding-id">D6</span>
+        <span class="finding-title">Leave approve button has no idempotency — double-approval possible</span>
+        <span class="section-badge badge-high">High</span>
+        <span class="file-tag">LeaveScreen.jsx</span>
+        <span class="line-tag">Lines 337–338</span>
+      </div>
+      <div class="finding-desc">If admin clicks "Approve" twice rapidly before the first async call resolves, the leave balance is decremented twice. <code>increment(-days)</code> fires twice, creating a negative balance. No optimistic lock or status pre-check prevents this.</div>
+      <div class="finding-fix">Check current status before writing: use <code>runTransaction</code> to read-then-write atomically. Add <code>disabled</code> state on the approve button during processing.</div>
+    </div>
+
+    <div class="finding high">
+      <div class="finding-head">
+        <span class="finding-id">D7</span>
+        <span class="finding-title">Task status transitions are unrestricted — completed tasks can revert to pending</span>
+        <span class="section-badge badge-high">High</span>
+        <span class="file-tag">App.jsx</span>
+        <span class="line-tag">Line 1403</span>
+      </div>
+      <div class="finding-desc"><code>onUpdateTaskStatus(taskId, newStatus)</code> accepts any status string without validation. A task in "done" state can be moved to "in-progress" without logging, bypassing QA checks. The audit log shows a status change but doesn't detect invalid transitions.</div>
+      <div class="finding-fix">Define a state machine: <code>const VALID_TRANSITIONS = { pending: ['in-progress'], 'in-progress': ['done', 'pending'], done: [] }</code> and validate before writing.</div>
+    </div>
+
+    <div class="finding medium">
+      <div class="finding-head">
+        <span class="finding-id">D8</span>
+        <span class="finding-title">Timezone-naive date handling breaks attendance for distributed teams</span>
+        <span class="section-badge badge-medium">Medium</span>
+        <span class="file-tag">App.jsx</span>
+        <span class="line-tag">Lines 99–123</span>
+      </div>
+      <div class="finding-desc">Attendance calculations use <code>new Date()</code> which returns the browser's local time. For a team spanning UTC+5 and UTC-5, "today" is a different calendar date. An employee logging in at 23:00 UTC+5 may have their attendance recorded on a different day than their manager sees.</div>
+      <div class="finding-fix">Standardize on UTC dates for storage. Display in local time but compare/store as UTC ISO strings: <code>new Date().toISOString().split('T')[0]</code>.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ WHAT'S WORKING ══════════ -->
+<div class="section">
+  <div class="section-header">
+    <span class="section-icon">✅</span>
+    <h2>What's Working Well</h2>
+    <span class="section-badge badge-info">17 strengths identified</span>
+  </div>
+  <div class="positives">
+    <div class="positive">All 32 Firestore listeners properly cleaned up in useEffect return functions — no listener leaks</div>
+    <div class="positive">safeMarkdown() correctly escapes HTML before rendering — XSS prevention working</div>
+    <div class="positive">createBranch reversed auth/branch order — orphaned branch bug fixed</div>
+    <div class="positive">batchSnap helper correctly chunks Firestore 'in' queries to 30-item limit</div>
+    <div class="positive">Automation engine uses ref-based data — stale closure on task data resolved</div>
+    <div class="positive">writeBatch used for deleteProject, deleteUser cascades — atomic deletes working</div>
+    <div class="positive">Leave balance validation with confirm dialog before decrement</div>
+    <div class="positive">Date loop bug in approveLeave fixed — no more mutable Date mutation</div>
+    <div class="positive">safeSnap error handler on all onSnapshot calls — no uncaught listener errors</div>
+    <div class="positive">RBAC ACCESS_MATRIX is a single source of truth — clean permission model</div>
+    <div class="positive">ProtectedRoute wraps all 37 routes — no unguarded navigation paths</div>
+    <div class="positive">sanitizeForDB() called on task/project titles before Firestore writes</div>
+    <div class="positive">getAnalytics() wrapped in try/catch — no crash on ad-blocked analytics</div>
+    <div class="positive">Secondary Firebase app properly cleans up with deleteApp() in finally block</div>
+    <div class="positive">filterTasksForUser correctly uses teamLeaderId (fixed from teamId)</div>
+    <div class="positive">Modal.jsx uses CSS variables (var(--bg), var(--border)) — respects theme system</div>
+    <div class="positive">AnnouncementsScreen is now a proper full component with RBAC and create modal</div>
+  </div>
+</div>
+
+<!-- ══════════ ACTION PLAN ══════════ -->
+<div class="section">
+  <div class="section-header">
+    <span class="section-icon">🚀</span>
+    <h2>Prioritized Fix Plan</h2>
+    <span class="section-badge badge-info">5 sprints · ~35 hours total</span>
+  </div>
+
+  <div class="action-plan">
+
+    <div class="sprint">
+      <div class="sprint-head">
+        <div class="sprint-num">1</div>
+        <h3>Sprint 1 — Immediate Security Threats</h3>
+        <div class="est">⏱ 2 hours · Do today</div>
+      </div>
+      <div class="task-list">
+        <div class="task-item"><span class="sev t-c">S1</span> Rotate ALL Firebase + Gemini API keys. Add <code>.env</code> to <code>.gitignore</code> immediately.</div>
+        <div class="task-item"><span class="sev t-c">S3</span> Add field-level Firestore rule: prevent users updating own <code>role</code>, <code>adminId</code>, <code>ownerId</code>.</div>
+        <div class="task-item"><span class="sev t-c">S2</span> Restrict <code>reports</code>, <code>documents</code>, <code>notifications</code> create rules with adminId field validation.</div>
+        <div class="task-item"><span class="sev t-c">S4</span> Add file size + MIME type validation to logo upload in SettingsScreen.</div>
+        <div class="task-item"><span class="sev t-h">S5</span> Add <code>adminId</code> field check to attendance and timelog create rules.</div>
+      </div>
+    </div>
+
+    <div class="sprint">
+      <div class="sprint-head">
+        <div class="sprint-num">2</div>
+        <h3>Sprint 2 — Critical Data Integrity</h3>
+        <div class="est">⏱ 4 hours</div>
+      </div>
+      <div class="task-list">
+        <div class="task-item"><span class="sev t-c">D1</span> Replace string date comparisons with <code>new Date()</code> in FinanceHub overdue logic.</div>
+        <div class="task-item"><span class="sev t-c">D2</span> Convert leave approval to single <code>writeBatch</code> (status + attendance + balance together).</div>
+        <div class="task-item"><span class="sev t-c">D3</span> Convert task creation to <code>writeBatch</code> (tasks + taskTracker + optional template).</div>
+        <div class="task-item"><span class="sev t-h">D4</span> Add <code>taskTracker</code> cascade delete inside <code>deleteProject</code> batch loop.</div>
+        <div class="task-item"><span class="sev t-h">D5</span> Add pre-submit validation to invoice creation (min 1 item, positive amounts, non-empty number).</div>
+        <div class="task-item"><span class="sev t-h">D6</span> Disable leave approve button during async call. Add optimistic lock check on leave status.</div>
+      </div>
+    </div>
+
+    <div class="sprint">
+      <div class="sprint-head">
+        <div class="sprint-num">3</div>
+        <h3>Sprint 3 — Performance & Memory</h3>
+        <div class="est">⏱ 6 hours</div>
+      </div>
+      <div class="task-list">
+        <div class="task-item"><span class="sev t-c">P2</span> Remove <code>users</code> localStorage persistence — use Firestore cache instead.</div>
+        <div class="task-item"><span class="sev t-c">P1</span> Add cleanup to 4 unguarded setTimeout calls (logout, attendance sync, profile, employee register).</div>
+        <div class="task-item"><span class="sev t-c">P3</span> Add Firestore <code>limit()</code> to all unbounded queries. Implement "Load More" for tasks/invoices/clients.</div>
+        <div class="task-item"><span class="sev t-h">P4</span> Lazy-load Firestore listeners by role. Clients get 4 listeners, employees 12, admins all 32.</div>
+        <div class="task-item"><span class="sev t-h">P5</span> Extract 356+ inline style objects to static <code>const styles</code> outside components.</div>
+        <div class="task-item"><span class="sev t-h">P6</span> Wrap ChatScreen filters and ClientsScreen user filter in <code>useMemo</code>.</div>
+        <div class="task-item"><span class="sev t-m">P7</span> Migrate logo storage from base64-in-Firestore to Firebase Storage URL.</div>
+      </div>
+    </div>
+
+    <div class="sprint">
+      <div class="sprint-head">
+        <div class="sprint-num">4</div>
+        <h3>Sprint 4 — UX & Accessibility</h3>
+        <div class="est">⏱ 8 hours</div>
+      </div>
+      <div class="task-list">
+        <div class="task-item"><span class="sev t-c">U1</span> Add <code>role="dialog"</code>, <code>aria-modal="true"</code>, focus trap, and Escape key to all 20+ modals.</div>
+        <div class="task-item"><span class="sev t-c">U2</span> Add confirmation dialogs to all destructive actions (delete project, delete message, deactivate branch).</div>
+        <div class="task-item"><span class="sev t-h">U3</span> Disable all submit buttons during async operations. Wire <code>isLoading</code> to button <code>disabled</code> prop.</div>
+        <div class="task-item"><span class="sev t-h">U4</span> Convert sidebar <code>&lt;div&gt;</code> menu items to <code>&lt;button&gt;</code> with keyboard event handlers.</div>
+        <div class="task-item"><span class="sev t-h">U5</span> Fix modal widths to <code>maxWidth + width:100%</code>. Add CSS media query for mobile sidebar collapse.</div>
+        <div class="task-item"><span class="sev t-m">U6</span> Link form errors to inputs via <code>aria-describedby</code>. Wrap errors in <code>role="alert"</code>.</div>
+        <div class="task-item"><span class="sev t-m">D7</span> Add task status transition validation (state machine pattern).</div>
+        <div class="task-item"><span class="sev t-m">D8</span> Standardize all date storage/comparison to UTC ISO 8601 strings.</div>
+      </div>
+    </div>
+
+    <div class="sprint">
+      <div class="sprint-head">
+        <div class="sprint-num">5</div>
+        <h3>Sprint 5 — Architecture Refactor</h3>
+        <div class="est">⏱ 16+ hours · Ongoing</div>
+      </div>
+      <div class="task-list">
+        <div class="task-item"><span class="sev t-c">A1</span> Split App.jsx into AppAuth + AppData custom hooks + AppRouter. Target ≤ 400 lines each.</div>
+        <div class="task-item"><span class="sev t-c">A2</span> Replace 143 MainApp props with 4 React Context providers. Remove prop drilling.</div>
+        <div class="task-item"><span class="sev t-c">A3</span> Migrate 125 useState → useReducer per domain + Context.</div>
+        <div class="task-item"><span class="sev t-h">A4</span> Split FinanceHub.jsx (1629 lines) into 4 focused modules.</div>
+        <div class="task-item"><span class="sev t-h">A5</span> Add <code>React.lazy()</code> on all route-level components for code splitting.</div>
+        <div class="task-item"><span class="sev t-m">A6</span> Fix automation engine useEffect deps — remove data arrays, keep only user/admin IDs.</div>
+        <div class="task-item"><span class="sev t-m">S7</span> Add Firebase App Check + rate limiting via Cloud Functions.</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ══════════ SUMMARY TABLE ══════════ -->
+<div class="section">
+  <div class="section-header">
+    <span class="section-icon">📊</span>
+    <h2>Issue Summary Table</h2>
+  </div>
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden;">
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Dimension</th><th>Issue</th><th>Severity</th><th>File</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>A1</td><td>Architecture</td><td>App.jsx 5,642-line monolith</td><td><span class="section-badge badge-critical">Critical</span></td><td><code>App.jsx</code></td></tr>
+        <tr><td>A2</td><td>Architecture</td><td>MainApp 143-prop drilling</td><td><span class="section-badge badge-critical">Critical</span></td><td><code>MainApp.jsx</code></td></tr>
+        <tr><td>A3</td><td>Architecture</td><td>125 useState in one component</td><td><span class="section-badge badge-critical">Critical</span></td><td><code>App.jsx</code></td></tr>
+        <tr><td>A4</td><td>Architecture</td><td>FinanceHub 1,629-line monolith</td><td><span class="section-badge badge-high">High</span></td><td><code>FinanceHub.jsx</code></td></tr>
+        <tr><td>A5</td><td>Architecture</td><td>No code splitting — full bundle on load</td><td><span class="section-badge badge-high">High</span></td><td><code>MainApp.jsx</code></td></tr>
+        <tr><td>P1</td><td>Performance</td><td>4 setTimeout without cleanup — memory leak</td><td><span class="section-badge badge-critical">Critical</span></td><td><code>App.jsx:1198</code></td></tr>
+        <tr><td>P2</td><td>Performance</td><td>users array in localStorage — QuotaExceededError</td><td><span class="section-badge badge-critical">Critical</span></td><td><code>App.jsx:311</code></td></tr>
+        <tr><td>P3</td><td>Performance</td><td>No pagination or virtualization</td><td><span class="section-badge badge-critical">Critical</span></td><td>Multiple screens</td></tr>
+        <tr><td>P4</td><td>Performance</td><td>32 listeners open regardless of role</td><td><span class="section-badge badge-high">High</span></td><td><code>App.jsx:488</code></td></tr>
+        <tr><td>P5</td><td>Performance</td><td>356+ inline style objects recreated on every render</td><td><span class="section-badge badge-high">High</span></td><td><code>ClientsScreen.jsx</code></td></tr>
+        <tr><td>S1</td><td>Security</td><td>Live API keys exposed in .env file</td><td><span class="section-badge badge-critical">URGENT</span></td><td><code>.env</code></td></tr>
+        <tr><td>S2</td><td>Security</td><td>Any user can write to reports/documents/notifications</td><td><span class="section-badge badge-critical">Critical</span></td><td><code>firestore.rules</code></td></tr>
+        <tr><td>S3</td><td>Security</td><td>Users can escalate own role via direct Firestore write</td><td><span class="section-badge badge-critical">Critical</span></td><td><code>firestore.rules:62</code></td></tr>
+        <tr><td>S4</td><td>Security</td><td>File upload with no size/type validation</td><td><span class="section-badge badge-critical">Critical</span></td><td><code>SettingsScreen.jsx:210</code></td></tr>
+        <tr><td>U1</td><td>UX/A11y</td><td>All modals missing ARIA + focus trap</td><td><span class="section-badge badge-critical">Critical</span></td><td>20+ modal files</td></tr>
+        <tr><td>U2</td><td>UX/A11y</td><td>No confirmation on destructive delete actions</td><td><span class="section-badge badge-critical">Critical</span></td><td>Multiple screens</td></tr>
+        <tr><td>D1</td><td>Data</td><td>String date comparison — invoices wrongly overdue</td><td><span class="section-badge badge-critical">Critical</span></td><td><code>FinanceHub.jsx:131</code></td></tr>
+        <tr><td>D2</td><td>Data</td><td>Leave approval non-atomic — balance desync</td><td><span class="section-badge badge-critical">Critical</span></td><td><code>App.jsx:1486</code></td></tr>
+        <tr><td>D3</td><td>Data</td><td>Task creation 3 separate writes — partial failure risk</td><td><span class="section-badge badge-critical">Critical</span></td><td><code>App.jsx:1343</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+</div><!-- /container -->
+
+<footer>
+  QMEX Expert Analysis Report · Generated March 27, 2026 · 5 analysis dimensions · 87 total issues · 17 strengths confirmed
+</footer>
+
+</body>
+</html>

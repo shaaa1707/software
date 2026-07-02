@@ -1,0 +1,1101 @@
+╔══════════════════════════════════════════════════════════════════════╗
+║         QMEX FINANCE HUB — ANTIGRAVITY BUILD PROMPT V2              ║
+║         Swipe-Level Finance Module · React 18 + Firebase 11         ║
+╚══════════════════════════════════════════════════════════════════════╝
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+CONTEXT — READ THIS FIRST
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Stack: React 18.3.1, React Router DOM 7.x, Firebase 11 (Firestore),
+Vite 5, react-icons/fi, jsPDF ^4.2.0, html2canvas ^1.4.1, recharts.
+
+Theme: CSS variables only — var(--bg), var(--surface), var(--surface-2),
+var(--border), var(--text), var(--text-muted), var(--accent), var(--error),
+var(--glass), var(--shadow-xl). No Tailwind. No CSS files.
+
+CRITICAL — DO NOT TOUCH THESE FILES:
+  • ms/ms/App.jsx          ← backend is COMPLETE, do not change
+  • ms/ms/components/MainApp.jsx  ← route is COMPLETE, do not change
+
+The /finance route in MainApp.jsx ALREADY imports FinanceHub and passes
+ALL props. App.jsx ALREADY has all Firestore listeners + CRUD for:
+  invoices, purchases, quotations, expenses, payments, vendors, finance.
+
+YOUR ONLY TASK: Create ms/ms/components/FinanceHub.jsx
+(one single self-contained file, all sub-components inside it)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PROPS AVAILABLE (already passed from MainApp.jsx route)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+{
+  currentUser,        // { id, name, role, email }
+  users,              // full users array
+  clients,            // users.filter(u => u.role === 'client') — pre-filtered
+  projects,
+  isDark,
+  settings,           // { currency, companyName, companyAddress, companyGST, ... }
+
+  // SALES / INVOICES
+  invoices, onCreateInvoice, onUpdateInvoice, onDeleteInvoice,
+
+  // PURCHASES
+  purchases, onCreatePurchase, onUpdatePurchase, onDeletePurchase,
+
+  // QUOTATIONS
+  quotations, onCreateQuotation, onUpdateQuotation, onDeleteQuotation,
+
+  // EXPENSES
+  expenses, onCreateExpense, onUpdateExpense, onDeleteExpense, onApproveExpense,
+
+  // PAYMENTS
+  payments, onRecordPayment, onDeletePayment,
+
+  // VENDORS
+  vendors, onCreateVendor, onUpdateVendor, onDeleteVendor,
+
+  // FINANCE TRANSACTIONS (legacy overview data)
+  finance, onAddTransaction,
+
+  // INVENTORY
+  inventory,
+}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION A — GLOBAL UTILITIES (define at top of FinanceHub.jsx)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+// Currency formatter — always use this:
+const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN', {
+  minimumFractionDigits: 2, maximumFractionDigits: 2
+})}`;
+
+// Date formatter:
+const fmtDate = (d) => d
+  ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+  : '—';
+
+// Financial year helper:
+const getFY = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  return now.getMonth() >= 3 ? `${y}-${y+1}` : `${y-1}-${y}`;
+};
+
+// Access control:
+const canEdit = (currentUser) =>
+  ['admin', 'team_leader'].includes(currentUser?.role);
+
+// Toast system (internal, no external library):
+// Use a useState([]) toasts array + useEffect auto-dismiss after 3s
+// Render toasts as fixed bottom-right stack, z-index 9999
+
+// Auto-generate document numbers:
+const nextDocNum = (items, prefix, field = 'invoiceNumber') => {
+  let max = 0;
+  items.forEach(item => {
+    const parts = (item[field] || '').split('-');
+    const n = parseInt(parts[parts.length - 1], 10);
+    if (!isNaN(n) && n > max) max = n;
+  });
+  return `${prefix}-${String(max + 1).padStart(4, '0')}`;
+};
+
+// STATUS MAPS:
+const INVOICE_STATUS = {
+  draft:     { label: 'Draft',     color: '#6b7280', bg: 'rgba(107,114,128,0.12)' },
+  sent:      { label: 'Sent',      color: '#3b82f6', bg: 'rgba(59,130,246,0.12)'  },
+  paid:      { label: 'Paid',      color: '#10b981', bg: 'rgba(16,185,129,0.12)'  },
+  overdue:   { label: 'Overdue',   color: '#ef4444', bg: 'rgba(239,68,68,0.12)'   },
+  cancelled: { label: 'Cancelled', color: '#9ca3af', bg: 'rgba(156,163,175,0.12)' },
+  partial:   { label: 'Partial',   color: '#f59e0b', bg: 'rgba(245,158,11,0.12)'  },
+};
+const EXPENSE_STATUS = {
+  pending:  { label: 'Pending',  color: '#f59e0b', bg: 'rgba(245,158,11,0.12)'  },
+  approved: { label: 'Approved', color: '#10b981', bg: 'rgba(16,185,129,0.12)'  },
+  rejected: { label: 'Rejected', color: '#ef4444', bg: 'rgba(239,68,68,0.12)'   },
+};
+const QUOTE_STATUS = {
+  draft:    { label: 'Draft',    color: '#6b7280', bg: 'rgba(107,114,128,0.12)' },
+  sent:     { label: 'Sent',     color: '#3b82f6', bg: 'rgba(59,130,246,0.12)'  },
+  accepted: { label: 'Accepted', color: '#10b981', bg: 'rgba(16,185,129,0.12)'  },
+  rejected: { label: 'Rejected', color: '#ef4444', bg: 'rgba(239,68,68,0.12)'   },
+  expired:  { label: 'Expired',  color: '#9ca3af', bg: 'rgba(156,163,175,0.12)' },
+};
+const PURCHASE_STATUS = {
+  draft:    { label: 'Draft',    color: '#6b7280', bg: 'rgba(107,114,128,0.12)' },
+  received: { label: 'Received', color: '#3b82f6', bg: 'rgba(59,130,246,0.12)'  },
+  paid:     { label: 'Paid',     color: '#10b981', bg: 'rgba(16,185,129,0.12)'  },
+  overdue:  { label: 'Overdue',  color: '#ef4444', bg: 'rgba(239,68,68,0.12)'   },
+};
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION B — TAX CALCULATION ENGINE (use everywhere)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+RULE: Every document (invoice, purchase, quotation) has a top-level
+`taxMode` field with two values:
+  "none"  = Without Tax (simple invoice — only subtotal + discount)
+  "gst"   = With GST Tax (CGST+SGST for intrastate, IGST for interstate)
+
+Tax calculation function:
+const calcTotals = (lineItems, taxMode, cgstRate, sgstRate, igstRate, discountType, discountValue) => {
+  const subtotal = lineItems.reduce((sum, item) => {
+    const itemDisc = Number(item.discountPct || 0);
+    const lineTotal = Number(item.quantity || 0) * Number(item.unitPrice || 0);
+    return sum + (lineTotal * (1 - itemDisc / 100));
+  }, 0);
+
+  let discountAmount = 0;
+  if (discountType === 'percent') discountAmount = subtotal * (Number(discountValue || 0) / 100);
+  if (discountType === 'flat')    discountAmount = Number(discountValue || 0);
+
+  const taxableAmount = subtotal - discountAmount;
+
+  let cgstAmount = 0, sgstAmount = 0, igstAmount = 0;
+  if (taxMode === 'gst') {
+    cgstAmount = taxableAmount * (Number(cgstRate || 0) / 100);
+    sgstAmount = taxableAmount * (Number(sgstRate || 0) / 100);
+    igstAmount = taxableAmount * (Number(igstRate || 0) / 100);
+  }
+
+  const grandTotal = taxableAmount + cgstAmount + sgstAmount + igstAmount;
+  return { subtotal, discountAmount, taxableAmount, cgstAmount, sgstAmount, igstAmount, grandTotal };
+};
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION C — PDF ENGINE (reusable, used by ALL modules)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Build one reusable async function: generateDocumentPDF(type, data, settings)
+  type = "invoice" | "purchase" | "quotation" | "expense" | "payment" | "ledger"
+
+How it works:
+1. Dynamically create a hidden off-screen div (position fixed, left -9999px)
+2. Render the appropriate PDF template HTML inside it
+3. Use html2canvas(el, { scale: 2, useCORS: true, backgroundColor: '#ffffff' })
+4. Create jsPDF with A4 format, add image, handle multi-page if height > A4
+5. Call pdf.save(filename)
+6. Remove the hidden div
+
+MULTI-PAGE LOGIC (critical):
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const imgProps = pdf.getImageProperties(imgData);
+  const pdfWidth = pdf.internal.pageSize.getWidth();
+  const pdfHeight = (imgProps.height * pdfWidth) / imgProps.width;
+  let heightLeft = pdfHeight;
+  let position = 0;
+  pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, pdfHeight);
+  heightLeft -= pageHeight;
+  while (heightLeft > 0) {
+    position = heightLeft - pdfHeight;
+    pdf.addPage();
+    pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, pdfHeight);
+    heightLeft -= pageHeight;
+  }
+
+PDF TEMPLATES — all white background (#fff), black text (#111),
+accent color #6366f1, font: Arial. Width: 794px, padding: 48px.
+
+── INVOICE / PURCHASE BILL / QUOTATION PDF TEMPLATE ──
+Structure:
+  [HEADER ROW]
+    Left: Company logo placeholder (colored rectangle 80x80 with company initials)
+           Company Name (bold 22px), Address (12px gray), GST No (12px gray)
+    Right: Document type label ("TAX INVOICE" / "PURCHASE BILL" / "QUOTATION")
+           Document number (bold 18px), Status badge
+
+  [DIVIDER LINE] (2px #6366f1)
+
+  [BILL TO / FROM ROW]
+    Left box: "BILL TO" or "FROM" label + client/vendor name, address, GSTIN
+    Right box: Issue Date, Due/Valid Until Date, PO Number (if any), Payment Terms
+
+  [LINE ITEMS TABLE]
+    Headers: #, Description, HSN/SAC, Qty, Unit, Rate, Disc%, Amount
+    Rows: alternating white / #f9fafb
+    Footer row: light gray background
+
+  [TOTALS BLOCK] (right-aligned, width 280px)
+    Subtotal
+    Discount (if any) — shown in red
+    ── only if taxMode === 'gst': ──
+    Taxable Amount
+    CGST (X%) OR IGST (X%)
+    SGST (X%) (if intrastate)
+    ── always: ──
+    [thick line]
+    GRAND TOTAL (large, bold, accent color)
+
+  [FOOTER]
+    Notes/Terms box (gray bg)
+    Bank details (if stored in settings.bankName, settings.accountNumber, settings.ifscCode)
+    "Thank you for your business!" text
+    Page X of Y
+
+── EXPENSE RECEIPT PDF TEMPLATE ──
+  Simpler format:
+  Header: Company name + "EXPENSE RECEIPT"
+  Body: Category, Description, Amount, Date, Vendor, Payment Method
+  Status badge: Approved/Pending/Rejected
+  Submitted by: employee name
+  Footer: Approved by (if approved)
+
+── PAYMENT RECEIPT PDF TEMPLATE ──
+  Header: Company name + "PAYMENT RECEIPT"
+  Body: Receipt number (PAY-XXXX), Invoice reference, Amount Received,
+        Payment Date, Payment Mode, UTR/Reference number
+  "Payment received with thanks" message
+
+── CUSTOMER/VENDOR LEDGER PDF TEMPLATE ──
+  Header: Company name + "ACCOUNT STATEMENT"
+  Customer/Vendor info block
+  Date range
+  Transaction table: Date | Type | Ref# | Debit | Credit | Balance
+  Summary: Total Invoiced, Total Paid, Outstanding
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION D — MAIN COMPONENT SHELL
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import jsPDF from 'jspdf';
+import html2canvas from 'html2canvas';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
+         ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line,
+         Area, AreaChart } from 'recharts';
+
+export default function FinanceHub(props) {
+  const { currentUser, isDark, settings } = props;
+  const [activeModule, setActiveModule] = useState('sales');
+  const [toasts, setToasts] = useState([]);
+
+  const addToast = useCallback((msg, type = 'success') => {
+    const id = Date.now();
+    setToasts(prev => [...prev, { id, msg, type }]);
+    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3500);
+  }, []);
+
+  const MODULES = [
+    { id: 'sales',      label: 'Sales',      icon: '🧾' },
+    { id: 'purchases',  label: 'Purchases',  icon: '🛒' },
+    { id: 'quotations', label: 'Quotations', icon: '📋' },
+    { id: 'expenses',   label: 'Expenses',   icon: '💸' },
+    { id: 'payments',   label: 'Payments',   icon: '💳' },
+    { id: 'customers',  label: 'Customers',  icon: '👥' },
+    { id: 'vendors',    label: 'Vendors',    icon: '🏭' },
+    { id: 'reports',    label: 'Reports',    icon: '📊' },
+    { id: 'insights',   label: 'Insights',   icon: '✨' },
+  ];
+
+  return (
+    <div style={{ animation: 'fade-in 0.3s ease', paddingBottom: 60 }}>
+      {/* Page Header */}
+      <div style={{ marginBottom: 24 }}>
+        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2,
+          color: 'var(--accent)', textTransform: 'uppercase', marginBottom: 4 }}>
+          Finance & Billing
+        </div>
+        <h1 style={{ fontSize: 28, fontWeight: 900, margin: 0, letterSpacing: '-0.5px' }}>
+          Finance Hub
+        </h1>
+        <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: '4px 0 0' }}>
+          Manage invoices, expenses, payments and GST reports
+        </p>
+      </div>
+
+      {/* Sub-Navigation */}
+      <div style={{
+        display: 'flex', gap: 2, overflowX: 'auto', paddingBottom: 0,
+        borderBottom: '2px solid var(--border)', marginBottom: 28,
+        scrollbarWidth: 'none'
+      }}>
+        {MODULES.map(m => (
+          <button key={m.id} onClick={() => setActiveModule(m.id)} style={{
+            padding: '10px 18px', background: 'none', border: 'none',
+            cursor: 'pointer', whiteSpace: 'nowrap', fontSize: 13, fontWeight: 700,
+            color: activeModule === m.id ? 'var(--accent)' : 'var(--text-muted)',
+            borderBottom: activeModule === m.id ? '2px solid var(--accent)' : '2px solid transparent',
+            marginBottom: -2, borderRadius: '8px 8px 0 0',
+            transition: 'all 0.2s',
+            background: activeModule === m.id ? 'var(--surface-2)' : 'transparent',
+          }}>
+            {m.icon} {m.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Module Renderer */}
+      {activeModule === 'sales'      && <SalesModule      {...props} addToast={addToast} />}
+      {activeModule === 'purchases'  && <PurchasesModule  {...props} addToast={addToast} />}
+      {activeModule === 'quotations' && <QuotationsModule {...props} addToast={addToast} />}
+      {activeModule === 'expenses'   && <ExpensesModule   {...props} addToast={addToast} />}
+      {activeModule === 'payments'   && <PaymentsModule   {...props} addToast={addToast} />}
+      {activeModule === 'customers'  && <CustomersModule  {...props} addToast={addToast} />}
+      {activeModule === 'vendors'    && <VendorsModule    {...props} addToast={addToast} />}
+      {activeModule === 'reports'    && <ReportsModule    {...props} addToast={addToast} />}
+      {activeModule === 'insights'   && <InsightsModule   {...props} addToast={addToast} />}
+
+      {/* Toast Stack */}
+      <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 9999,
+        display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {toasts.map(t => (
+          <div key={t.id} style={{
+            padding: '12px 20px', borderRadius: 12, fontSize: 13, fontWeight: 700,
+            background: t.type === 'error' ? '#ef4444' : '#10b981', color: '#fff',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
+            animation: 'slideInRight 0.3s ease'
+          }}>
+            {t.type === 'success' ? '✓' : '✕'} {t.msg}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION E — REUSABLE UI COMPONENTS (define before module components)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+── StatusBadge ──
+function StatusBadge({ statusMap, status }) {
+  const s = statusMap[status] || { label: status, color: '#6b7280', bg: 'rgba(107,114,128,0.1)' };
+  return <span style={{ padding: '3px 10px', borderRadius: 20, fontSize: 11,
+    fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.5,
+    color: s.color, background: s.bg }}>{s.label}</span>;
+}
+
+── SummaryBar ── (shows 3–5 KPI cards in a row)
+function SummaryBar({ items }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${items.length}, 1fr)`,
+      gap: 12, marginBottom: 24 }}>
+      {items.map((item, i) => (
+        <div key={i} style={{ background: 'var(--surface)', border: '1px solid var(--border)',
+          borderRadius: 16, padding: '16px 20px' }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)',
+            textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>{item.label}</div>
+          <div style={{ fontSize: 22, fontWeight: 900, color: item.color || 'var(--text)' }}>
+            {item.value}
+          </div>
+          {item.sub && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>{item.sub}</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+── EmptyState ──
+function EmptyState({ icon, title, subtitle, action }) {
+  return (
+    <div style={{ textAlign: 'center', padding: '80px 24px', background: 'var(--surface)',
+      borderRadius: 20, border: '1px dashed var(--border)' }}>
+      <div style={{ fontSize: 56, marginBottom: 16 }}>{icon}</div>
+      <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>{title}</div>
+      <div style={{ fontSize: 14, color: 'var(--text-muted)', marginBottom: 24 }}>{subtitle}</div>
+      {action && <button onClick={action.onClick} className="btn-premium">{action.label}</button>}
+    </div>
+  );
+}
+
+── Drawer ── (slide-in panel from right)
+function Drawer({ open, onClose, title, children, width = 520 }) {
+  if (!open) return null;
+  return (
+    <>
+      <div onClick={onClose} style={{ position: 'fixed', inset: 0,
+        background: 'rgba(0,0,0,0.5)', zIndex: 800, backdropFilter: 'blur(4px)' }} />
+      <div style={{ position: 'fixed', top: 0, right: 0, width: Math.min(width, window.innerWidth),
+        height: '100vh', background: 'var(--bg)', zIndex: 801, overflowY: 'auto',
+        boxShadow: '-8px 0 48px rgba(0,0,0,0.25)', animation: 'slideInRight 0.25s ease',
+        display: 'flex', flexDirection: 'column' }}>
+        <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)',
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+          position: 'sticky', top: 0, background: 'var(--bg)', zIndex: 1 }}>
+          <div style={{ fontSize: 18, fontWeight: 900 }}>{title}</div>
+          <button onClick={onClose} style={{ background: 'none', border: 'none',
+            fontSize: 22, cursor: 'pointer', color: 'var(--text-muted)',
+            width: 36, height: 36, display: 'flex', alignItems: 'center',
+            justifyContent: 'center', borderRadius: 8 }}>✕</button>
+        </div>
+        <div style={{ flex: 1, overflowY: 'auto', padding: '24px' }}>{children}</div>
+      </div>
+    </>
+  );
+}
+
+── LineItemsTable ── (reusable for invoice/purchase/quotation forms)
+function LineItemsTable({ items, onChange, onAdd, onRemove, currency = '₹' }) {
+  return (
+    <div>
+      <div style={{ border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden' }}>
+        {/* Header */}
+        <div style={{ display: 'grid',
+          gridTemplateColumns: '3fr 1fr 1fr 1.2fr 1fr 1fr 36px',
+          gap: 8, padding: '10px 14px',
+          background: 'var(--surface-2)', fontSize: 11, fontWeight: 800,
+          color: 'var(--text-muted)', letterSpacing: 1 }}>
+          <div>DESCRIPTION</div><div>HSN/SAC</div><div>QTY</div>
+          <div>RATE ({currency})</div><div>DISC %</div><div>AMOUNT</div><div></div>
+        </div>
+        {items.map((item, idx) => {
+          const lineAmt = (item.quantity * item.unitPrice) * (1 - (item.discountPct || 0) / 100);
+          return (
+            <div key={item.id} style={{
+              display: 'grid', gridTemplateColumns: '3fr 1fr 1fr 1.2fr 1fr 1fr 36px',
+              gap: 8, padding: '10px 14px', borderTop: '1px solid var(--border)',
+              alignItems: 'center' }}>
+              <input placeholder="Item description" value={item.description}
+                onChange={e => onChange(item.id, 'description', e.target.value)}
+                style={{ ...inputStyle, fontSize: 13 }} />
+              <input placeholder="—" value={item.hsn || ''}
+                onChange={e => onChange(item.id, 'hsn', e.target.value)}
+                style={{ ...inputStyle, fontSize: 13 }} />
+              <input type="number" min="0" value={item.quantity}
+                onChange={e => onChange(item.id, 'quantity', e.target.value)}
+                style={{ ...inputStyle, fontSize: 13 }} />
+              <input type="number" min="0" value={item.unitPrice}
+                onChange={e => onChange(item.id, 'unitPrice', e.target.value)}
+                style={{ ...inputStyle, fontSize: 13 }} />
+              <input type="number" min="0" max="100" value={item.discountPct || ''}
+                onChange={e => onChange(item.id, 'discountPct', e.target.value)}
+                placeholder="0" style={{ ...inputStyle, fontSize: 13 }} />
+              <div style={{ fontWeight: 700, fontSize: 13 }}>{fmt(lineAmt)}</div>
+              <button onClick={() => onRemove(item.id)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer',
+                  color: 'var(--error)', fontSize: 18, opacity: items.length > 1 ? 1 : 0.3 }}
+                disabled={items.length <= 1}>✕</button>
+            </div>
+          );
+        })}
+      </div>
+      <button onClick={onAdd} style={{ marginTop: 10, background: 'none',
+        border: '1px dashed var(--border)', borderRadius: 8, padding: '8px 16px',
+        color: 'var(--text)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+        + Add Line Item
+      </button>
+    </div>
+  );
+}
+
+── TaxToggle ── (WITH / WITHOUT TAX selector)
+function TaxToggle({ taxMode, onChange }) {
+  return (
+    <div style={{ display: 'flex', gap: 0, borderRadius: 10,
+      overflow: 'hidden', border: '1px solid var(--border)', width: 'fit-content' }}>
+      {[
+        { value: 'none', label: '🚫 Without Tax' },
+        { value: 'gst',  label: '📋 With GST'    },
+      ].map(opt => (
+        <button key={opt.value} onClick={() => onChange(opt.value)} style={{
+          padding: '8px 20px', border: 'none', cursor: 'pointer',
+          fontSize: 13, fontWeight: 700,
+          background: taxMode === opt.value ? 'var(--accent)' : 'var(--surface)',
+          color: taxMode === opt.value ? '#fff' : 'var(--text)',
+          transition: 'all 0.2s'
+        }}>{opt.label}</button>
+      ))}
+    </div>
+  );
+}
+
+── TotalsBlock ── (sticky summary shown in drawers and detail views)
+function TotalsBlock({ totals, taxMode, gstType, cgstRate, sgstRate, igstRate, currency = '₹' }) {
+  const rows = [
+    { label: 'Subtotal', value: fmt(totals.subtotal), muted: true },
+  ];
+  if (totals.discountAmount > 0)
+    rows.push({ label: 'Discount', value: `-${fmt(totals.discountAmount)}`, color: '#ef4444' });
+  if (taxMode === 'gst') {
+    rows.push({ label: 'Taxable Amount', value: fmt(totals.taxableAmount), muted: true });
+    if (gstType === 'intrastate') {
+      rows.push({ label: `CGST (${cgstRate}%)`, value: fmt(totals.cgstAmount), muted: true });
+      rows.push({ label: `SGST (${sgstRate}%)`, value: fmt(totals.sgstAmount), muted: true });
+    } else {
+      rows.push({ label: `IGST (${igstRate}%)`, value: fmt(totals.igstAmount), muted: true });
+    }
+  }
+  return (
+    <div style={{ background: 'var(--surface-2)', borderRadius: 14, padding: 20, marginTop: 8 }}>
+      {rows.map((r, i) => (
+        <div key={i} style={{ display: 'flex', justifyContent: 'space-between',
+          padding: '6px 0', fontSize: 14, color: r.color || (r.muted ? 'var(--text-muted)' : 'var(--text)') }}>
+          <span>{r.label}</span><span style={{ fontWeight: 600 }}>{r.value}</span>
+        </div>
+      ))}
+      <div style={{ height: 2, background: 'var(--border)', margin: '12px 0' }} />
+      <div style={{ display: 'flex', justifyContent: 'space-between',
+        fontSize: 20, fontWeight: 900, color: 'var(--accent)' }}>
+        <span>Grand Total</span><span>{fmt(totals.grandTotal)}</span>
+      </div>
+    </div>
+  );
+}
+
+const inputStyle = {
+  background: 'var(--surface)', border: '1px solid var(--border)',
+  borderRadius: 8, padding: '9px 12px', color: 'var(--text)',
+  fontSize: 14, width: '100%', outline: 'none',
+  fontFamily: 'inherit'
+};
+const labelStyle = {
+  fontSize: 12, fontWeight: 700, color: 'var(--text-muted)',
+  textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6, display: 'block'
+};
+const fieldWrap = { display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 16 };
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION F — SALES MODULE (function SalesModule)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Props used: invoices, onCreateInvoice, onUpdateInvoice, onDeleteInvoice,
+            clients, projects, settings, currentUser, isDark, addToast
+
+State:
+  - activeFilter: 'all' | 'draft' | 'sent' | 'paid' | 'overdue' | 'cancelled'
+  - search: string
+  - selectedInvoice: object | null
+  - showCreate: boolean
+  - showDetail: boolean
+  - isPDFLoading: boolean
+
+SMART STATUS — compute uiStatus from invoice:
+  if status === 'sent' && dueDate < today → uiStatus = 'overdue'
+  else uiStatus = status
+
+LAYOUT:
+  Desktop (>1024px): two-pane — left list 380px fixed, right detail fills rest
+  Mobile (<768px): list is full screen; selecting an invoice slides in detail as drawer
+
+SUMMARY BAR at top:
+  Total Revenue (paid invoices sum), Outstanding (sent+overdue sum),
+  Overdue Count, Draft Count
+
+STATUS FILTER TABS (scrollable pill tabs):
+  All (count) | Draft (n) | Sent (n) | Paid (n) | Overdue (n) | Cancelled (n)
+  Count badges on each pill.
+
+SEARCH BAR: filter by invoiceNumber, clientName, or amount string match
+
+SORT: dropdown — Newest | Oldest | Amount (High→Low) | Amount (Low→High)
+
+INVOICE CARD (left pane):
+  - Left: invoice# (small gray), clientName (bold 16px)
+  - Right: status badge
+  - Middle: amount (bold 20px accent color), issue/due dates in muted text
+  - Bottom: progress bar showing paid % (for partial payments)
+  - Overdue: red left border (3px), red warning text
+  - Selected: accent left border + slight background tint
+  - Hover: subtle lift + shadow transition
+
+DETAIL PANE (right side or drawer):
+  - Header: invoice# + status badge + action buttons row
+    Actions: [Edit ✏] [Mark Sent →] [Mark Paid ✓] [Download PDF ↓] [Delete 🗑]
+    (buttons shown/hidden based on status)
+  - Company info block (from settings): name, address, GST
+  - Divider
+  - Client info block
+  - Dates block (issue, due, PO#)
+  - Line items table (read-only, clean styled)
+  - Totals section (TotalsBlock component)
+  - Notes box (if any)
+  - Payment history (from payments collection, filtered by invoiceId)
+  - "Record Payment" quick button → opens RecordPaymentMini inline form
+
+CREATE INVOICE DRAWER (width 580px):
+  Header: "New Invoice" + auto-generated invoice# (INV-XXXX)
+
+  Section 1 — Tax Mode (top, prominent):
+    <TaxToggle taxMode={taxMode} onChange={setTaxMode} />
+    (Shown FIRST, before everything else)
+
+  Section 2 — Document Details:
+    Row: Client* (dropdown from clients) | Project (dropdown, filtered by client)
+    Row: Invoice# (auto, editable) | PO Number (optional)
+    Row: Issue Date* (today default) | Due Date* (+30 days default)
+    Payment Terms (dropdown: Net 15 / Net 30 / Net 45 / Due on Receipt / Custom)
+
+  Section 3 — Line Items:
+    <LineItemsTable> with items state
+    (columns: Description, HSN/SAC, Qty, Rate, Disc%, Amount)
+
+  Section 4 — Totals & Tax (conditionally rendered):
+    Discount row: toggle [% Percent] [₹ Flat], input value
+    If taxMode === 'gst':
+      GST Type toggle: [Intra-State (CGST+SGST)] [Inter-State (IGST)]
+      If intrastate: CGST% input + SGST% input (often CGST = SGST = 9%)
+      If interstate: IGST% input (often 18%)
+    <TotalsBlock> live preview
+
+  Section 5 — Notes / Terms (textarea)
+
+  Sticky Footer (3 buttons):
+    [Cancel] [Save as Draft] [Send to Client →]
+
+  On Save:
+    Validate: clientId required, at least 1 line item with description
+    If valid: call onCreateInvoice({
+      invoiceNumber, clientId, clientName, projectId, poNumber,
+      issueDate, dueDate, paymentTerms,
+      lineItems, taxMode, gstType, cgstRate, sgstRate, igstRate,
+      discountType, discountValue,
+      subtotal, discountAmount, taxableAmount, cgstAmount, sgstAmount, igstAmount, grandTotal,
+      notes, status, createdAt: new Date().toISOString()
+    })
+    addToast('Invoice created successfully!')
+    Close drawer
+
+PDF DOWNLOAD for Invoice:
+  - Show loading spinner on the Download PDF button while generating
+  - Use generateDocumentPDF('invoice', invoiceData, settings)
+  - Toast: "PDF Downloaded: INV-XXXX.pdf"
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION G — PURCHASES MODULE (function PurchasesModule)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Props used: purchases, onCreatePurchase, onUpdatePurchase, onDeletePurchase,
+            vendors, settings, currentUser, addToast
+
+Identical layout to SalesModule (two-pane, filters, search, sort).
+
+Status tabs: All | Draft | Received | Paid | Overdue
+Document number format: PUR-XXXX
+
+Summary Bar: Total Purchases (paid), Outstanding Payables, Draft Bills
+
+CREATE PURCHASE BILL DRAWER:
+  Same form structure as Create Invoice BUT:
+  - "BILL TO" becomes "FROM VENDOR" — vendor name text input OR select from vendors list
+    (if vendor exists in vendors collection, selecting auto-fills GSTIN/address)
+  - Bill# (PUR-XXXX auto) | Vendor Invoice# (optional text field)
+  - Bill Date | Due Date | Supply Date (optional)
+  - Same TaxToggle (With/Without Tax)
+  - Same LineItemsTable
+  - Same TotalsBlock
+
+Detail pane actions:
+  [Edit] [Mark Received] [Mark Paid] [Download PDF] [Delete]
+
+PDF: generateDocumentPDF('purchase', purchaseData, settings)
+  Renders as "PURCHASE BILL" document with vendor info in FROM block.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION H — QUOTATIONS MODULE (function QuotationsModule)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Props used: quotations, onCreateQuotation, onUpdateQuotation, onDeleteQuotation,
+            onCreateInvoice, clients, projects, settings, addToast
+
+Document number: QT-XXXX
+Status tabs: All | Draft | Sent | Accepted | Rejected | Expired
+
+CREATE QUOTATION DRAWER:
+  Same as invoice form BUT:
+  - "Due Date" replaced by "Valid Until" (default: +30 days)
+  - No "Payment Terms" field
+  - Same TaxToggle (With/Without Tax)
+  - Subject/Title field (optional text)
+  - Same line items + same totals block
+
+Detail pane actions:
+  [Edit] [Send] [Mark Accepted] [Mark Rejected] [Convert to Invoice →] [Download PDF] [Delete]
+
+CONVERT TO INVOICE:
+  On click "Convert to Invoice":
+    Create new invoice using all data from quotation
+    invoiceNumber auto-generated (INV-XXXX)
+    status = 'draft'
+    issueDate = today
+    dueDate = +30 days
+    Call onCreateInvoice(newInvoiceData)
+    Call onUpdateQuotation(quotation.id, { status: 'accepted', convertedToInvoice: newInvoiceId })
+    addToast('Quotation converted to invoice!')
+    Switch to Sales module tab
+
+PDF: generateDocumentPDF('quotation', quoteData, settings)
+  Header label: "QUOTATION" / "ESTIMATE"
+  Shows "Valid Until" instead of Due Date, no payment section
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION I — EXPENSES MODULE (function ExpensesModule)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Props used: expenses, onCreateExpense, onUpdateExpense, onDeleteExpense,
+            onApproveExpense, users, currentUser, addToast
+
+CATEGORY ICONS:
+  const EXPENSE_CATEGORIES = [
+    { value: 'travel',    label: 'Travel',      icon: '✈️' },
+    { value: 'software',  label: 'Software',    icon: '💻' },
+    { value: 'marketing', label: 'Marketing',   icon: '📣' },
+    { value: 'office',    label: 'Office',      icon: '🏢' },
+    { value: 'salaries',  label: 'Salaries',    icon: '👥' },
+    { value: 'utilities', label: 'Utilities',   icon: '⚡' },
+    { value: 'food',      label: 'Food & Meals', icon: '🍽️' },
+    { value: 'transport', label: 'Transport',   icon: '🚗' },
+    { value: 'other',     label: 'Other',       icon: '📦' },
+  ];
+
+ACCESS CONTROL:
+  canEdit users (admin/team_leader): see ALL expenses, can approve/reject
+  Regular users: can only see their OWN expenses, can submit new ones
+
+LAYOUT: Single-column list (no two-pane needed for expenses)
+  - Filter tabs: All | Pending Approval | Approved | Rejected
+  - Category filter dropdown
+  - Month picker (filter by month)
+  - Search by description or vendor
+
+SUMMARY BAR: Total This Month | Approved | Pending Approval | Rejected
+
+EXPENSE CARD:
+  Left: category icon (large emoji in colored circle) + category name
+  Center: description (bold), vendor, submitted by name, date
+  Right: amount (large, bold), status badge
+  Bottom: action buttons for admin (Approve ✓ | Reject ✕)
+  Delete button (admin/own pending only)
+
+CREATE EXPENSE DRAWER:
+  Category (dropdown with icons)
+  Description (text, required)
+  Amount ₹ (number, required)
+  Date (date picker, default today)
+  Vendor/Payee (text)
+  Payment Method (dropdown: Cash | Bank Transfer | UPI | Credit Card | Cheque)
+  Reference Number (optional)
+  Notes (textarea)
+
+  No tax toggle for expenses (expenses are recorded as gross amounts).
+
+  On save: call onCreateExpense({
+    category, description, amount, date, vendor, paymentMethod,
+    reference, notes, status: 'pending',
+    submittedBy: currentUser.id, submittedByName: currentUser.name,
+    createdAt: new Date().toISOString()
+  })
+
+APPROVE EXPENSE (admin only):
+  On "Approve": call onApproveExpense(expense.id)
+  On "Reject": call onUpdateExpense(expense.id, { status: 'rejected' })
+
+DOWNLOAD PDF for each expense:
+  [📄 Receipt] button on each card
+  Calls generateDocumentPDF('expense', expenseData, settings)
+  Shows as: EXPENSE RECEIPT with all details + approval status + company header
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION J — PAYMENTS MODULE (function PaymentsModule)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Props used: payments, onRecordPayment, onDeletePayment,
+            invoices, clients, currentUser, addToast
+
+PAYMENT MODE ICONS:
+  Cash: 💵 | Bank Transfer: 🏦 | UPI: 📱 | Cheque: 📝 | Card: 💳
+
+LAYOUT: Timeline/ledger grouped by date
+
+  Group header: "Today" / "Yesterday" / "15 Mar 2026" (formatted)
+  Within each group: payment cards
+
+PAYMENT CARD:
+  Left: payment mode icon (large, in colored circle), mode label
+  Center: invoice ref (INV-XXXX), client name
+  Right: amount (large, bold, green), date/time, UTR ref
+
+SUMMARY BAR: Total Received (this month) | This Year | Outstanding | Overdue Amount
+
+DATE FILTER: [This Week] [This Month] [This Quarter] [This Year] [All Time]
+
+RECORD PAYMENT DRAWER (admin only):
+  Invoice (dropdown — shows only sent/overdue invoices with client name + amount)
+    When invoice selected: auto-show invoice details (client, total, already paid)
+  Amount Received (₹ — pre-fills with remaining outstanding amount)
+  Payment Date (default today)
+  Payment Mode (Cash / Bank Transfer / UPI / Card / Cheque)
+  UTR / Cheque / Reference Number
+  Notes
+
+  On save:
+    1. Call onRecordPayment({ invoiceId, clientId, amount, paymentDate,
+         paymentMode, reference, notes, createdAt })
+    2. Check if amount >= invoice.grandTotal → call onUpdateInvoice(invoiceId, { status: 'paid', paidAt: today })
+    3. Else → call onUpdateInvoice(invoiceId, { status: 'partial', paidAmount: totalPaid })
+    4. addToast('Payment recorded!')
+
+DOWNLOAD PDF for each payment:
+  [📄 Receipt] button on each card
+  Calls generateDocumentPDF('payment', paymentData, settings)
+  Shows as: PAYMENT RECEIPT with receipt number (PAY-XXXX), invoice ref, amount, mode, UTR
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION K — CUSTOMERS MODULE (function CustomersModule)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Props used: clients, invoices, payments, onCreateInvoice, addToast
+
+LAYOUT: Left list (client cards) | Right: selected client ledger
+
+CLIENT CARD:
+  Avatar: initials circle (colored based on name)
+  Name (bold), email, phone
+  Total Billed | Total Paid | Outstanding (computed)
+  Last invoice date
+  Click → opens ledger in right pane
+
+CLIENT LEDGER PANE:
+  Header: client name, email, phone, address, GSTIN (if stored)
+  Summary row: Total Billed | Total Paid | Outstanding (color-coded red if >0)
+  [+ New Invoice] quick button → opens SalesModule create drawer pre-filled with this client
+
+  TRANSACTION TIMELINE (merged invoices + payments):
+    Sorted by date desc
+    Each entry:
+      Type icon: 🧾 Invoice | 💳 Payment
+      Date | Ref# | Description | Debit (invoice) | Credit (payment) | Running Balance
+    Running balance computed chronologically
+
+DOWNLOAD LEDGER PDF:
+  [📄 Download Statement] button in ledger header
+  Calls generateDocumentPDF('ledger', { client, transactions, summary }, settings)
+  Shows: ACCOUNT STATEMENT header, client info, all transactions table, summary
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION L — VENDORS MODULE (function VendorsModule)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Props used: vendors, onCreateVendor, onUpdateVendor, onDeleteVendor,
+            purchases, payments, addToast
+
+LAYOUT: Same as Customers — left list | right ledger
+
+VENDOR CARD: same structure as client card but for vendor data
+  Total Purchased | Total Paid | Outstanding Payable
+
+ADD VENDOR DRAWER:
+  Name*, Email, Phone, GSTIN, Address,
+  Payment Terms (Net 15/30/45/Due on Receipt),
+  Bank Details (Bank Name, Account#, IFSC — for bill payment reference),
+  Notes
+
+VENDOR LEDGER: same as customer ledger but using purchases + payments filtered by vendorId
+
+DOWNLOAD STATEMENT PDF: same pattern as customer ledger
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION M — REPORTS MODULE (function ReportsModule)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Props used: invoices, purchases, expenses, payments, settings, addToast
+
+Internal tab bar: [GSTR-1] [GSTR-3B] [P&L Statement] [Expense Report]
+
+Month/Year selector (default: current month) — shows on all report tabs.
+Financial year display ("FY 2025-2026")
+
+── GSTR-1 ──
+  Filter: select month + year
+  Show B2B invoice table:
+    GSTIN | Invoice# | Date | Taxable Value | CGST | SGST | IGST | Total
+    Only show invoices where taxMode === 'gst' (with-tax invoices only)
+  Summary row at bottom: totals for each column
+  [⬇ Export CSV] button: generates and downloads CSV
+
+── GSTR-3B ──
+  Summary boxes:
+    Outward Taxable Supply (sum of taxableAmount from gst invoices)
+    Total CGST collected | Total SGST | Total IGST
+    Input Tax Credit (sum of CGST/SGST from purchases with taxMode=gst)
+    Net Tax Payable (output GST - input GST)
+  Simple table with GST rate breakdowns
+
+── P&L STATEMENT ──
+  Date range picker (default: this financial year)
+  Revenue section: paid invoices in period, grouped by client (top 5)
+  Expenses section: approved expenses in period, grouped by category
+  Gross Profit | Operating Expenses | Net Profit
+  Bar chart (recharts): monthly revenue vs expenses for the period
+
+── EXPENSE REPORT ──
+  Month selector
+  Table: Date | Category | Description | Vendor | Amount | Status | Submitted By
+  [⬇ Export CSV] button
+  Category-wise summary bar chart (recharts)
+
+ALL REPORT TABS: Show a [📄 Download PDF] button at top
+  Calls generateDocumentPDF('report', { type, data, period }, settings)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION N — INSIGHTS MODULE (function InsightsModule)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Props used: invoices, purchases, expenses, payments, finance, clients, addToast
+
+All data computed with useMemo, no extra Firestore calls.
+
+ROW 1 — KPI CARDS (6 cards in 3-col grid on desktop, 2-col tablet, 1-col mobile):
+  • Revenue This Month (sum of paid invoice grandTotals) — green
+  • Outstanding (sum of sent+overdue invoices) — amber
+  • Total Expenses This Month (approved expenses sum) — red
+  • Net Profit (Revenue - Expenses) — blue if positive, red if negative
+  • Overdue Invoices (count + total amount) — red
+  • Conversion Rate (accepted quotations / total sent quotations %) — purple
+
+ROW 2 — REVENUE vs EXPENSES CHART:
+  recharts AreaChart (smooth lines) — last 6 months
+  Revenue: blue area | Expenses: red area
+  Tooltip shows both values formatted as ₹
+
+ROW 3 — TWO CHARTS:
+  Left: Invoice Status Donut (recharts PieChart) — Draft/Sent/Paid/Overdue counts
+  Right: Expense by Category Bar (recharts BarChart horizontal)
+
+ROW 4:
+  Left: TOP 5 CLIENTS by billed amount
+    Ranked list with: avatar, name, amount, progress bar (% of total revenue)
+  Right: RECENT ACTIVITY feed
+    Last 10 events (invoices created/paid + expenses submitted + payments received)
+    Each: icon + action text + time ago
+
+ROW 5 — TREND METRIC:
+  Revenue growth vs last month (+X% / -X% badge)
+  Invoice count trend sparkline
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION O — ANIMATIONS (add <style> tag inside FinanceHub return)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Add this as first child inside the outer div of FinanceHub:
+
+<style>{`
+  @keyframes fade-in    { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes slideInRight { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+  @keyframes scale-in   { from { transform: scale(0.95); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  .fh-card-hover { transition: transform 0.15s, box-shadow 0.15s; cursor: pointer; }
+  .fh-card-hover:hover { transform: translateY(-2px); box-shadow: 0 8px 32px rgba(0,0,0,0.12); }
+  .fh-card-selected { border-color: var(--accent) !important; background: var(--surface-2) !important; }
+  .fh-input:focus { border-color: var(--accent) !important; outline: none; box-shadow: 0 0 0 3px rgba(99,102,241,0.15); }
+  .fh-tab-scroll::-webkit-scrollbar { display: none; }
+  .fh-btn { padding: 9px 18px; border-radius: 10px; font-size: 13px; font-weight: 700;
+    cursor: pointer; border: none; transition: all 0.15s; }
+  .fh-btn-primary { background: var(--accent); color: #fff; }
+  .fh-btn-primary:hover { opacity: 0.88; }
+  .fh-btn-secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+  .fh-btn-secondary:hover { background: var(--surface); }
+  .fh-btn-danger { background: rgba(239,68,68,0.1); color: #ef4444; border: 1px solid rgba(239,68,68,0.2); }
+  .fh-btn-danger:hover { background: #ef4444; color: #fff; }
+  .fh-btn-success { background: rgba(16,185,129,0.1); color: #10b981; border: 1px solid rgba(16,185,129,0.2); }
+  .fh-btn-success:hover { background: #10b981; color: #fff; }
+`}</style>
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION P — ERROR HANDLING & LOADING STATES
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Every async action (create/update/delete) must be wrapped:
+  const [loading, setLoading] = useState(false);
+  try {
+    setLoading(true);
+    await onCreateInvoice(data);
+    addToast('Invoice created!', 'success');
+    setShowCreate(false);
+  } catch (err) {
+    addToast('Error: ' + err.message, 'error');
+  } finally {
+    setLoading(false);
+  }
+
+Submit/Save buttons: show spinner + disabled state while loading:
+  <button className="fh-btn fh-btn-primary" disabled={loading}>
+    {loading ? '⏳ Saving...' : 'Save as Draft'}
+  </button>
+
+EMPTY STATES: use EmptyState component for every list when filtered results are 0.
+  Sales: icon='🧾' title='No invoices yet' subtitle='Create your first invoice'
+  Purchases: icon='🛒' title='No purchase bills' subtitle='Add your first purchase bill'
+  Quotations: icon='📋' title='No quotations' subtitle='Create your first quote'
+  Expenses: icon='💸' title='No expenses' subtitle='Submit your first expense'
+  Payments: icon='💳' title='No payments recorded' subtitle='Record a payment'
+  Customers: icon='👥' title='No clients found' subtitle='Add clients from the Clients page'
+  Vendors: icon='🏭' title='No vendors yet' subtitle='Add your first vendor'
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION Q — MOBILE RESPONSIVENESS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Use this hook for layout switching (already in the codebase):
+  import { useResponsive } from '../hooks/useResponsive';
+  const layout = useResponsive();
+
+Breakpoints for FinanceHub:
+  layout.isMobile  (<768px):
+    - Sub-nav: scrollable, show emoji only (hide label text) OR show label in 2 lines
+    - Two-pane: list is full screen; detail opens as full-screen drawer
+    - SummaryBar: 2-col grid
+    - All drawers: width = 100vw
+    - LineItemsTable: stack fields vertically (description full width, others in a row)
+  layout.isTablet  (768–1024px):
+    - Two-pane: list 320px, detail fills rest
+    - SummaryBar: 2-col
+    - Drawers: 480px
+  Desktop (>1024px):
+    - Two-pane: list 380px, detail fills rest
+    - SummaryBar: 4–5 col
+    - Drawers: 560px
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION R — EXACT FILES TO PRODUCE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+CREATE (1 file only):
+  ms/ms/components/FinanceHub.jsx
+
+DO NOT MODIFY any other file. The backend (App.jsx) and routing
+(MainApp.jsx) are already complete and correct.
+
+IMPORTS needed at top of FinanceHub.jsx:
+  import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+  import jsPDF from 'jspdf';
+  import html2canvas from 'html2canvas';
+  import {
+    BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
+    ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area
+  } from 'recharts';
+  import { useResponsive } from '../hooks/useResponsive';
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SECTION S — QUALITY CHECKLIST (verify before finishing)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+✅ Every form has WITH TAX / WITHOUT TAX toggle (TaxToggle component)
+✅ PDF download button exists on: invoices, purchases, quotations,
+   expense cards, payment cards, customer ledger, vendor ledger, reports
+✅ All async operations have try/catch + loading state + toast feedback
+✅ Empty states on all list views
+✅ Two-pane layout with proper mobile fallback to drawer
+✅ All amounts use fmt() function (₹ + en-IN locale)
+✅ Overdue detection is computed (not stored) — `status==='sent' && dueDate < today`
+✅ canEdit() gate on Create/Edit/Delete/Approve buttons
+✅ Regular employees see only own expenses in ExpensesModule
+✅ Running balance column in customer/vendor ledger
+✅ PDF templates cover all 7 types: invoice, purchase, quotation,
+   expense receipt, payment receipt, ledger statement, report
+✅ Multi-page PDF handling via height loop
+✅ Status change buttons update Firestore via correct prop callbacks
+✅ Toast stack appears bottom-right, auto-dismisses in 3.5s
+✅ Animations: fade-in on module switch, slideInRight on drawers
+✅ Sub-nav scrollable on mobile (no overflow clipping)
+✅ Tab count badges refresh when data changes (useMemo)
+✅ Convert Quotation → Invoice preserves all line items + tax settings
+✅ Record Payment → auto-updates invoice status to paid or partial
+✅ No direct Firestore imports needed — all CRUD via props
+✅ All dates displayed with fmtDate() function
+✅ File compiles without errors (no missing deps, no undefined references)
+
+╔══════════════════════════════════════════════════════════════════════╗
+║  END OF PROMPT — Build FinanceHub.jsx following all specs above.    ║
+║  Single file, all sub-components defined inside, ~1800–2500 lines.  ║
+╚══════════════════════════════════════════════════════════════════════╝

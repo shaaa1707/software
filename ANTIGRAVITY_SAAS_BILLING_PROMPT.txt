@@ -1,0 +1,1498 @@
+================================================================================
+QMEX — SAAS BILLING + APPROVAL SYSTEM
+ANTIGRAVITY IMPLEMENTATION PROMPT
+Copy-paste this entire prompt into Antigravity.
+================================================================================
+
+CONTEXT
+-------
+Project: QMEX Management System
+Main app location: ms/ms/
+Tech stack: React 18 + Firebase 11 (Auth + Firestore) + Vite 5 + React Router DOM 7
+Firebase project ID: founder-os-882f1
+Super Admin email: balasamy8888@gmail.com
+This is a multi-tenant SaaS platform. Each approved company is a separate tenant.
+
+OVERVIEW
+--------
+Build a complete SaaS owner registration + approval system:
+1. Owner fills a public /register form
+2. A Cloud Function emails balasamy8888@gmail.com with Approve/Reject links
+3. Super Admin clicks Approve → Firebase Auth user created, company + user docs written, owner emailed
+4. Owner sets password, logs in → all data scoped to their companyId
+5. Control Panel gets a Registration Requests screen to manage approvals
+
+THIS PROMPT HAS 7 BUILD TASKS. COMPLETE ALL IN ORDER.
+
+================================================================================
+BUILD 1 — Cloud Functions
+Create folder: ms/ms/functions/
+================================================================================
+
+CREATE FILE: ms/ms/functions/package.json
+
+{
+  "name": "qmex-functions",
+  "version": "1.0.0",
+  "description": "QMEX Cloud Functions",
+  "engines": { "node": "18" },
+  "main": "index.js",
+  "scripts": { "serve": "firebase emulators:start --only functions", "deploy": "firebase deploy --only functions" },
+  "dependencies": {
+    "firebase-admin": "^11.0.0",
+    "firebase-functions": "^4.0.0",
+    "@sendgrid/mail": "^8.1.3",
+    "uuid": "^9.0.0"
+  }
+}
+
+--------------------------------------------------------------------------------
+
+CREATE FILE: ms/ms/functions/emailTemplates.js
+
+'use strict';
+
+const APP_URL = 'https://founder-os-882f1.web.app';
+const CF_BASE = 'https://us-central1-founder-os-882f1.cloudfunctions.net';
+
+function adminNotificationEmail({ ownerName, companyName, email, requestId, secureToken }) {
+  const approveUrl = `${CF_BASE}/approveRequest?requestId=${requestId}&token=${secureToken}`;
+  const rejectUrl  = `${CF_BASE}/rejectRequest?requestId=${requestId}&token=${secureToken}`;
+  return {
+    subject: `🔔 New QMEX Registration — ${companyName}`,
+    html: `
+<!DOCTYPE html><html><head><meta charset="UTF-8"/>
+<style>
+  body{font-family:Arial,sans-serif;background:#0a0a0f;color:#e4e4ec;margin:0;padding:0}
+  .wrap{max-width:560px;margin:40px auto;background:#13131a;border:1px solid #222235;border-radius:16px;overflow:hidden}
+  .head{background:linear-gradient(135deg,#ec4899,#6366f1);padding:28px 32px}
+  .head h1{margin:0;font-size:22px;color:#fff;font-weight:900}
+  .head p{margin:6px 0 0;color:rgba(255,255,255,0.8);font-size:14px}
+  .body{padding:28px 32px}
+  .field{margin-bottom:16px}
+  .field .lbl{font-size:11px;font-weight:700;color:#6b6b80;text-transform:uppercase;letter-spacing:1px;margin-bottom:4px}
+  .field .val{font-size:15px;font-weight:700;color:#e4e4ec}
+  .divider{height:1px;background:#222235;margin:24px 0}
+  .btn-row{display:flex;gap:12px;margin-top:24px}
+  .btn-approve{display:inline-block;padding:14px 28px;background:#10b981;color:#fff;text-decoration:none;border-radius:10px;font-weight:900;font-size:14px}
+  .btn-reject{display:inline-block;padding:14px 28px;background:#f43f5e;color:#fff;text-decoration:none;border-radius:10px;font-weight:900;font-size:14px}
+  .foot{padding:16px 32px;border-top:1px solid #222235;font-size:11px;color:#5c5c72;text-align:center}
+</style></head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <h1>⬡ New Registration Request</h1>
+    <p>Someone wants to join QMEX — review and respond below</p>
+  </div>
+  <div class="body">
+    <div class="field"><div class="lbl">Owner Name</div><div class="val">${ownerName}</div></div>
+    <div class="field"><div class="lbl">Company Name</div><div class="val">${companyName}</div></div>
+    <div class="field"><div class="lbl">Email</div><div class="val">${email}</div></div>
+    <div class="divider"></div>
+    <p style="color:#9ca3af;font-size:13px;margin:0 0 8px">Click a button below to process this request:</p>
+    <div class="btn-row">
+      <a href="${approveUrl}" class="btn-approve">✅ APPROVE</a>
+      <a href="${rejectUrl}" class="btn-reject">❌ REJECT</a>
+    </div>
+    <p style="color:#5c5c72;font-size:11px;margin-top:16px">These links are single-use and expire in 7 days.</p>
+  </div>
+  <div class="foot">QMEX Control Panel · Automated notification · Do not reply</div>
+</div>
+</body></html>`
+  };
+}
+
+function ownerApprovedEmail({ ownerName, companyName, email, passwordResetLink }) {
+  return {
+    subject: `🎉 You're approved! Welcome to QMEX — ${companyName}`,
+    html: `
+<!DOCTYPE html><html><head><meta charset="UTF-8"/>
+<style>
+  body{font-family:Arial,sans-serif;background:#0a0a0f;color:#e4e4ec;margin:0;padding:0}
+  .wrap{max-width:560px;margin:40px auto;background:#13131a;border:1px solid #222235;border-radius:16px;overflow:hidden}
+  .head{background:linear-gradient(135deg,#10b981,#06b6d4);padding:28px 32px}
+  .head h1{margin:0;font-size:22px;color:#fff;font-weight:900}
+  .head p{margin:6px 0 0;color:rgba(255,255,255,0.8);font-size:14px}
+  .body{padding:28px 32px}
+  .btn{display:inline-block;padding:14px 32px;background:#6366f1;color:#fff;text-decoration:none;border-radius:10px;font-weight:900;font-size:14px;margin-top:20px}
+  .info{background:#15151f;border:1px solid #222235;border-radius:10px;padding:16px;margin:16px 0;font-size:13px;color:#9ca3af}
+  .foot{padding:16px 32px;border-top:1px solid #222235;font-size:11px;color:#5c5c72;text-align:center}
+</style></head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <h1>🎉 Welcome to QMEX!</h1>
+    <p>Your registration has been approved</p>
+  </div>
+  <div class="body">
+    <p style="font-size:15px;margin:0 0 12px">Hi <strong>${ownerName}</strong>,</p>
+    <p style="font-size:14px;color:#9ca3af;margin:0 0 20px">
+      Your QMEX account for <strong style="color:#e4e4ec">${companyName}</strong> has been approved!
+      Click the button below to set your password and access your dashboard.
+    </p>
+    <div class="info">
+      <div>📧 Login email: <strong style="color:#e4e4ec">${email}</strong></div>
+      <div style="margin-top:6px">🌐 Login URL: <strong style="color:#6366f1">${APP_URL}/login</strong></div>
+    </div>
+    <a href="${passwordResetLink}" class="btn">🔑 Set My Password & Login</a>
+    <p style="color:#5c5c72;font-size:11px;margin-top:16px">This link expires in 24 hours. If it expires, use the "Forgot password" link on the login page.</p>
+  </div>
+  <div class="foot">QMEX · Your workspace is ready</div>
+</div>
+</body></html>`
+  };
+}
+
+function ownerRejectedEmail({ ownerName, companyName }) {
+  return {
+    subject: `QMEX Registration Update — ${companyName}`,
+    html: `
+<!DOCTYPE html><html><head><meta charset="UTF-8"/>
+<style>
+  body{font-family:Arial,sans-serif;background:#0a0a0f;color:#e4e4ec;margin:0;padding:0}
+  .wrap{max-width:560px;margin:40px auto;background:#13131a;border:1px solid #222235;border-radius:16px;overflow:hidden}
+  .head{background:linear-gradient(135deg,#374151,#1f2937);padding:28px 32px}
+  .head h1{margin:0;font-size:22px;color:#fff;font-weight:900}
+  .body{padding:28px 32px}
+  .foot{padding:16px 32px;border-top:1px solid #222235;font-size:11px;color:#5c5c72;text-align:center}
+</style></head>
+<body>
+<div class="wrap">
+  <div class="head"><h1>Registration Update</h1></div>
+  <div class="body">
+    <p style="font-size:15px;margin:0 0 12px">Hi <strong>${ownerName}</strong>,</p>
+    <p style="font-size:14px;color:#9ca3af;margin:0">
+      Thank you for your interest in QMEX. Unfortunately, your registration request for
+      <strong style="color:#e4e4ec">${companyName}</strong> was not approved at this time.
+      If you believe this is an error, please contact us.
+    </p>
+  </div>
+  <div class="foot">QMEX Support</div>
+</div>
+</body></html>`
+  };
+}
+
+module.exports = { adminNotificationEmail, ownerApprovedEmail, ownerRejectedEmail };
+
+--------------------------------------------------------------------------------
+
+CREATE FILE: ms/ms/functions/index.js
+
+'use strict';
+
+const functions = require('firebase-functions');
+const admin = require('firebase-admin');
+const sgMail = require('@sendgrid/mail');
+const { v4: uuidv4 } = require('uuid');
+const {
+  adminNotificationEmail,
+  ownerApprovedEmail,
+  ownerRejectedEmail,
+} = require('./emailTemplates');
+
+admin.initializeApp();
+const db = admin.firestore();
+const auth = admin.auth();
+
+const SUPER_ADMIN_EMAIL = 'balasamy8888@gmail.com';
+const APP_URL = 'https://founder-os-882f1.web.app';
+
+// Initialize SendGrid — set SENDGRID_API_KEY in Firebase environment config:
+// firebase functions:config:set sendgrid.key="SG.xxxx"
+function initSendGrid() {
+  const key = functions.config().sendgrid?.key || process.env.SENDGRID_API_KEY;
+  if (key) sgMail.setApiKey(key);
+  return !!key;
+}
+
+async function sendEmail({ to, subject, html }) {
+  if (!initSendGrid()) {
+    console.log('SendGrid not configured — email skipped (would send to:', to, ')');
+    console.log('Subject:', subject);
+    return;
+  }
+  await sgMail.send({
+    to,
+    from: { email: 'noreply@qmex.io', name: 'QMEX Platform' },
+    subject,
+    html,
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// FUNCTION 1 — onRegistrationCreated
+// Triggered when new doc appears in registration_requests
+// Sends notification email to Super Admin
+// ═══════════════════════════════════════════════════════════════════════
+exports.onRegistrationCreated = functions.firestore
+  .document('registration_requests/{requestId}')
+  .onCreate(async (snap, context) => {
+    const data = snap.data();
+    const requestId = context.params.requestId;
+
+    // Only process new pending requests
+    if (data.status !== 'pending') return null;
+
+    console.log(`New registration: ${data.companyName} (${data.email})`);
+
+    const tpl = adminNotificationEmail({
+      ownerName: data.ownerName,
+      companyName: data.companyName,
+      email: data.email,
+      requestId,
+      secureToken: data.secureToken,
+    });
+
+    try {
+      await sendEmail({ to: SUPER_ADMIN_EMAIL, ...tpl });
+      console.log('Admin notification email sent');
+    } catch (err) {
+      console.error('Email failed:', err.message);
+    }
+
+    return null;
+  });
+
+// ═══════════════════════════════════════════════════════════════════════
+// FUNCTION 2 — approveRequest
+// HTTP GET handler for approve link in email
+// ═══════════════════════════════════════════════════════════════════════
+exports.approveRequest = functions.https.onRequest(async (req, res) => {
+  const { requestId, token } = req.query;
+
+  if (!requestId || !token) {
+    return res.redirect(`${APP_URL}/approve-confirm?status=error&msg=Missing+parameters`);
+  }
+
+  try {
+    const ref = db.collection('registration_requests').doc(requestId);
+    const snap = await ref.get();
+
+    if (!snap.exists) {
+      return res.redirect(`${APP_URL}/approve-confirm?status=error&msg=Request+not+found`);
+    }
+
+    const data = snap.data();
+
+    // Token validation
+    if (data.secureToken !== token) {
+      return res.redirect(`${APP_URL}/approve-confirm?status=error&msg=Invalid+token`);
+    }
+
+    // Already processed
+    if (data.status !== 'pending') {
+      return res.redirect(`${APP_URL}/approve-confirm?status=already&company=${encodeURIComponent(data.companyName)}`);
+    }
+
+    // Token expiry check (7 days)
+    if (data.tokenExpiresAt && new Date(data.tokenExpiresAt) < new Date()) {
+      return res.redirect(`${APP_URL}/approve-confirm?status=error&msg=Link+has+expired`);
+    }
+
+    // ── Create Firebase Auth user ──
+    const tempPassword = uuidv4().slice(0, 12) + 'Aa1!';
+    const userRecord = await auth.createUser({
+      email: data.email,
+      displayName: data.ownerName,
+      password: tempPassword,
+      emailVerified: false,
+    });
+    const uid = userRecord.uid;
+
+    // ── Generate company ID ──
+    const slug = data.companyName.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+    const companyId = `company_${slug}_${Date.now().toString(36)}`;
+
+    // ── Set custom claims for tenant isolation ──
+    await auth.setCustomUserClaims(uid, {
+      companyId,
+      role: 'owner',
+    });
+
+    // ── Write companies doc ──
+    await db.collection('companies').doc(companyId).set({
+      companyId,
+      name: data.companyName,
+      slug,
+      status: 'active',
+      ownerId: uid,
+      ownerEmail: data.email,
+      plan: 'free',
+      maxUsers: 5,
+      createdAt: new Date().toISOString(),
+      requestId,
+    });
+
+    // ── Write users doc ──
+    await db.collection('users').doc(uid).set({
+      id: uid,
+      name: data.ownerName,
+      email: data.email,
+      role: 'owner',
+      companyId,
+      ownerId: uid,
+      adminId: null,
+      teamLeaderId: null,
+      status: 'active',
+      isActive: true,
+      forcePasswordChange: true,
+      dept: '',
+      phone: '',
+      bio: '',
+      skills: [],
+      avatar: data.ownerName[0]?.toUpperCase() || 'O',
+      joinDate: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+      createdBy: 'super_admin',
+    });
+
+    // ── Update registration request ──
+    await ref.update({
+      status: 'approved',
+      uid,
+      companyId,
+      processedAt: new Date().toISOString(),
+      processedBy: 'super_admin_email_link',
+    });
+
+    // ── Send password setup email to owner ──
+    const passwordResetLink = await auth.generatePasswordResetLink(data.email);
+    const tpl = ownerApprovedEmail({
+      ownerName: data.ownerName,
+      companyName: data.companyName,
+      email: data.email,
+      passwordResetLink,
+    });
+    await sendEmail({ to: data.email, ...tpl });
+
+    console.log(`Approved: ${data.companyName} (${uid})`);
+
+    return res.redirect(
+      `${APP_URL}/approve-confirm?status=approved&company=${encodeURIComponent(data.companyName)}`
+    );
+  } catch (err) {
+    console.error('approveRequest error:', err);
+    return res.redirect(`${APP_URL}/approve-confirm?status=error&msg=${encodeURIComponent(err.message)}`);
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// FUNCTION 3 — rejectRequest
+// HTTP GET handler for reject link in email
+// ═══════════════════════════════════════════════════════════════════════
+exports.rejectRequest = functions.https.onRequest(async (req, res) => {
+  const { requestId, token } = req.query;
+
+  if (!requestId || !token) {
+    return res.redirect(`${APP_URL}/approve-confirm?status=error&msg=Missing+parameters`);
+  }
+
+  try {
+    const ref = db.collection('registration_requests').doc(requestId);
+    const snap = await ref.get();
+
+    if (!snap.exists) {
+      return res.redirect(`${APP_URL}/approve-confirm?status=error&msg=Request+not+found`);
+    }
+
+    const data = snap.data();
+
+    if (data.secureToken !== token) {
+      return res.redirect(`${APP_URL}/approve-confirm?status=error&msg=Invalid+token`);
+    }
+
+    if (data.status !== 'pending') {
+      return res.redirect(`${APP_URL}/approve-confirm?status=already&company=${encodeURIComponent(data.companyName)}`);
+    }
+
+    await ref.update({
+      status: 'rejected',
+      processedAt: new Date().toISOString(),
+      processedBy: 'super_admin_email_link',
+    });
+
+    // Send rejection email to owner
+    const tpl = ownerRejectedEmail({
+      ownerName: data.ownerName,
+      companyName: data.companyName,
+    });
+    await sendEmail({ to: data.email, ...tpl });
+
+    console.log(`Rejected: ${data.companyName}`);
+
+    return res.redirect(
+      `${APP_URL}/approve-confirm?status=rejected&company=${encodeURIComponent(data.companyName)}`
+    );
+  } catch (err) {
+    console.error('rejectRequest error:', err);
+    return res.redirect(`${APP_URL}/approve-confirm?status=error&msg=${encodeURIComponent(err.message)}`);
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// FUNCTION 4 — manualApprove (Callable from Control Panel)
+// ═══════════════════════════════════════════════════════════════════════
+exports.manualApprove = functions.https.onCall(async (data, context) => {
+  // Verify caller is a super admin
+  if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Login required');
+
+  const callerSnap = await db.collection('superAdmins').doc(context.auth.uid).get();
+  if (!callerSnap.exists) {
+    throw new functions.https.HttpsError('permission-denied', 'Not a super admin');
+  }
+
+  const { requestId } = data;
+  if (!requestId) throw new functions.https.HttpsError('invalid-argument', 'requestId required');
+
+  const ref = db.collection('registration_requests').doc(requestId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Request not found');
+
+  const reqData = snap.data();
+  if (reqData.status !== 'pending') {
+    throw new functions.https.HttpsError('failed-precondition', 'Already processed');
+  }
+
+  const tempPassword = uuidv4().slice(0, 12) + 'Aa1!';
+  const userRecord = await auth.createUser({
+    email: reqData.email,
+    displayName: reqData.ownerName,
+    password: tempPassword,
+    emailVerified: false,
+  });
+  const uid = userRecord.uid;
+
+  const slug = reqData.companyName.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+  const companyId = `company_${slug}_${Date.now().toString(36)}`;
+
+  await auth.setCustomUserClaims(uid, { companyId, role: 'owner' });
+
+  await db.collection('companies').doc(companyId).set({
+    companyId, name: reqData.companyName, slug,
+    status: 'active', ownerId: uid, ownerEmail: reqData.email,
+    plan: 'free', maxUsers: 5,
+    createdAt: new Date().toISOString(), requestId,
+  });
+
+  await db.collection('users').doc(uid).set({
+    id: uid, name: reqData.ownerName, email: reqData.email,
+    role: 'owner', companyId, ownerId: uid,
+    adminId: null, teamLeaderId: null,
+    status: 'active', isActive: true, forcePasswordChange: true,
+    dept: '', phone: '', bio: '', skills: [],
+    avatar: reqData.ownerName[0]?.toUpperCase() || 'O',
+    joinDate: new Date().toISOString(),
+    createdAt: new Date().toISOString(), createdBy: 'super_admin',
+  });
+
+  await ref.update({
+    status: 'approved', uid, companyId,
+    processedAt: new Date().toISOString(),
+    processedBy: 'control_panel',
+  });
+
+  const passwordResetLink = await auth.generatePasswordResetLink(reqData.email);
+  const tpl = ownerApprovedEmail({
+    ownerName: reqData.ownerName,
+    companyName: reqData.companyName,
+    email: reqData.email,
+    passwordResetLink,
+  });
+  await sendEmail({ to: reqData.email, ...tpl });
+
+  return { success: true, companyId, uid };
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// FUNCTION 5 — manualReject (Callable from Control Panel)
+// ═══════════════════════════════════════════════════════════════════════
+exports.manualReject = functions.https.onCall(async (data, context) => {
+  if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Login required');
+
+  const callerSnap = await db.collection('superAdmins').doc(context.auth.uid).get();
+  if (!callerSnap.exists) {
+    throw new functions.https.HttpsError('permission-denied', 'Not a super admin');
+  }
+
+  const { requestId } = data;
+  if (!requestId) throw new functions.https.HttpsError('invalid-argument', 'requestId required');
+
+  const ref = db.collection('registration_requests').doc(requestId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Request not found');
+
+  const reqData = snap.data();
+  if (reqData.status !== 'pending') {
+    throw new functions.https.HttpsError('failed-precondition', 'Already processed');
+  }
+
+  await ref.update({
+    status: 'rejected',
+    processedAt: new Date().toISOString(),
+    processedBy: 'control_panel',
+  });
+
+  const tpl = ownerRejectedEmail({
+    ownerName: reqData.ownerName,
+    companyName: reqData.companyName,
+  });
+  await sendEmail({ to: reqData.email, ...tpl });
+
+  return { success: true };
+});
+
+================================================================================
+BUILD 2 — Registration UI (ms/ms/components/)
+Create 3 new component files in the main QMEX app
+================================================================================
+
+CREATE FILE: ms/ms/components/RegistrationPage.jsx
+
+import React, { useState } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
+import { collection, addDoc, query, where, getDocs } from 'firebase/firestore';
+import { db } from '../firebase';
+
+function generateToken() {
+  return ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c =>
+    (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)
+  );
+}
+
+export default function RegistrationPage() {
+  const navigate = useNavigate();
+  const [form, setForm] = useState({ ownerName: '', email: '', companyName: '' });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleChange = (e) => {
+    setForm(f => ({ ...f, [e.target.name]: e.target.value }));
+    setError('');
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!form.ownerName.trim() || !form.email.trim() || !form.companyName.trim()) {
+      setError('All fields are required.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      // Check for duplicate email
+      const q = query(
+        collection(db, 'registration_requests'),
+        where('email', '==', form.email.toLowerCase().trim())
+      );
+      const existing = await getDocs(q);
+      if (!existing.empty) {
+        const existingStatus = existing.docs[0].data().status;
+        if (existingStatus === 'pending') {
+          setError('A registration request with this email already exists and is pending review.');
+          setLoading(false);
+          return;
+        }
+        if (existingStatus === 'approved') {
+          setError('This email is already registered. Please log in.');
+          setLoading(false);
+          return;
+        }
+      }
+
+      const secureToken = generateToken();
+      const tokenExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+      await addDoc(collection(db, 'registration_requests'), {
+        ownerName: form.ownerName.trim(),
+        email: form.email.toLowerCase().trim(),
+        companyName: form.companyName.trim(),
+        status: 'pending',
+        secureToken,
+        tokenExpiresAt,
+        createdAt: new Date().toISOString(),
+        processedAt: null,
+        processedBy: null,
+        companyId: null,
+        uid: null,
+      });
+
+      navigate('/pending', {
+        state: {
+          ownerName: form.ownerName.trim(),
+          email: form.email.toLowerCase().trim(),
+          companyName: form.companyName.trim(),
+        }
+      });
+    } catch (err) {
+      setError('Something went wrong. Please try again. ' + err.message);
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div style={{
+      minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
+      background: 'radial-gradient(ellipse 80% 60% at 50% 30%, #1a0533, #06060b)',
+      padding: '24px',
+    }}>
+      <div style={{
+        width: '100%', maxWidth: 460,
+        background: '#0e0e16', border: '1px solid #222235',
+        borderRadius: 24, padding: '40px 36px',
+      }}>
+        {/* Logo */}
+        <div style={{ textAlign: 'center', marginBottom: 32 }}>
+          <div style={{
+            width: 52, height: 52, borderRadius: 14,
+            background: 'linear-gradient(135deg, #ec4899, #6366f1)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontSize: 22, fontWeight: 900, color: '#fff', margin: '0 auto 14px',
+          }}>Q</div>
+          <h1 style={{ fontSize: 22, fontWeight: 900, margin: '0 0 6px', color: '#e4e4ec' }}>
+            Register for QMEX
+          </h1>
+          <p style={{ color: '#6b6b80', fontSize: 13, margin: 0 }}>
+            Submit your request — our team will review and approve within 24 hours
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit}>
+          {[
+            { name: 'ownerName', label: 'Owner Full Name', placeholder: 'John Smith', type: 'text' },
+            { name: 'email', label: 'Work Email', placeholder: 'john@company.com', type: 'email' },
+            { name: 'companyName', label: 'Company Name', placeholder: 'Acme Corporation', type: 'text' },
+          ].map(field => (
+            <div key={field.name} style={{ marginBottom: 18 }}>
+              <label style={{
+                display: 'block', fontSize: 11, fontWeight: 700,
+                color: '#6b6b80', textTransform: 'uppercase', letterSpacing: '0.6px', marginBottom: 6,
+              }}>{field.label}</label>
+              <input
+                name={field.name}
+                type={field.type}
+                placeholder={field.placeholder}
+                value={form[field.name]}
+                onChange={handleChange}
+                required
+                style={{
+                  width: '100%', padding: '11px 16px', borderRadius: 10,
+                  border: '1px solid #222235', background: '#15151f',
+                  color: '#e4e4ec', fontSize: 14, fontFamily: 'inherit',
+                  outline: 'none', transition: 'border-color 0.2s',
+                }}
+                onFocus={e => e.target.style.borderColor = '#6366f1'}
+                onBlur={e => e.target.style.borderColor = '#222235'}
+              />
+            </div>
+          ))}
+
+          {error && (
+            <div style={{
+              background: '#f43f5e15', border: '1px solid #f43f5e33',
+              borderRadius: 10, padding: '10px 14px', marginBottom: 18,
+              fontSize: 13, color: '#f43f5e', fontWeight: 600,
+            }}>{error}</div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            style={{
+              width: '100%', padding: '13px 24px', borderRadius: 12,
+              background: loading ? '#374151' : 'linear-gradient(135deg, #ec4899, #6366f1)',
+              border: 'none', color: '#fff', fontSize: 14, fontWeight: 900,
+              cursor: loading ? 'not-allowed' : 'pointer', transition: 'opacity 0.2s',
+            }}
+          >
+            {loading ? 'Submitting...' : 'Submit Registration Request'}
+          </button>
+        </form>
+
+        <p style={{ textAlign: 'center', marginTop: 20, fontSize: 12, color: '#5c5c72' }}>
+          Already approved?{' '}
+          <Link to="/login" style={{ color: '#6366f1', fontWeight: 700 }}>Sign in here</Link>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+CREATE FILE: ms/ms/components/RegistrationPending.jsx
+
+import React, { useState, useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { collection, query, where, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase';
+
+const STATUS_CONFIG = {
+  pending: {
+    icon: '⏳', color: '#f59e0b',
+    title: 'Under Review',
+    msg: 'Your registration is being reviewed by our team. You\'ll receive an email once approved.',
+  },
+  approved: {
+    icon: '🎉', color: '#10b981',
+    title: 'Approved!',
+    msg: 'Congratulations! Your account has been approved. Check your email for a link to set your password.',
+  },
+  rejected: {
+    icon: '❌', color: '#f43f5e',
+    title: 'Not Approved',
+    msg: 'Unfortunately, your registration was not approved. Please contact support if you have questions.',
+  },
+};
+
+export default function RegistrationPending() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const state = location.state || {};
+  const [status, setStatus] = useState('pending');
+
+  // Live listener — updates status in real-time
+  useEffect(() => {
+    if (!state.email) return;
+    const q = query(
+      collection(db, 'registration_requests'),
+      where('email', '==', state.email)
+    );
+    const unsub = onSnapshot(q, (snap) => {
+      if (!snap.empty) {
+        const latest = snap.docs[snap.docs.length - 1].data();
+        setStatus(latest.status || 'pending');
+      }
+    });
+    return unsub;
+  }, [state.email]);
+
+  const cfg = STATUS_CONFIG[status] || STATUS_CONFIG.pending;
+
+  return (
+    <div style={{
+      minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
+      background: 'radial-gradient(ellipse 80% 60% at 50% 30%, #1a0533, #06060b)',
+      padding: 24,
+    }}>
+      <div style={{
+        width: '100%', maxWidth: 480, textAlign: 'center',
+        background: '#0e0e16', border: `1px solid ${cfg.color}33`,
+        borderRadius: 24, padding: '48px 36px',
+      }}>
+        <div style={{ fontSize: 56, marginBottom: 20 }}>{cfg.icon}</div>
+
+        <div style={{
+          display: 'inline-block', padding: '4px 16px', borderRadius: 100,
+          background: cfg.color + '22', color: cfg.color,
+          fontSize: 11, fontWeight: 900, textTransform: 'uppercase', letterSpacing: 1,
+          marginBottom: 16,
+        }}>
+          {status === 'pending' ? '● Live Status' : cfg.title}
+        </div>
+
+        <h1 style={{ fontSize: 26, fontWeight: 900, color: '#e4e4ec', margin: '0 0 12px' }}>
+          {cfg.title}
+        </h1>
+
+        {state.companyName && (
+          <p style={{ fontSize: 15, fontWeight: 700, color: cfg.color, margin: '0 0 12px' }}>
+            {state.companyName}
+          </p>
+        )}
+
+        <p style={{ fontSize: 14, color: '#6b6b80', lineHeight: 1.7, margin: '0 0 28px' }}>
+          {cfg.msg}
+        </p>
+
+        {state.email && (
+          <div style={{
+            background: '#15151f', border: '1px solid #222235', borderRadius: 10,
+            padding: '12px 16px', marginBottom: 24, fontSize: 13, color: '#9ca3af',
+          }}>
+            Registered email: <strong style={{ color: '#e4e4ec' }}>{state.email}</strong>
+          </div>
+        )}
+
+        {status === 'approved' && (
+          <button
+            onClick={() => navigate('/login')}
+            style={{
+              width: '100%', padding: '13px 24px', borderRadius: 12,
+              background: 'linear-gradient(135deg, #10b981, #06b6d4)',
+              border: 'none', color: '#fff', fontSize: 14, fontWeight: 900, cursor: 'pointer',
+            }}
+          >
+            Go to Login →
+          </button>
+        )}
+
+        {status === 'pending' && (
+          <p style={{ fontSize: 11, color: '#5c5c72', marginTop: 8 }}>
+            This page updates automatically. Typically reviewed within 24 hours.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+--------------------------------------------------------------------------------
+
+CREATE FILE: ms/ms/components/ApproveConfirmPage.jsx
+
+import React from 'react';
+import { useSearchParams, Link } from 'react-router-dom';
+
+const STATUS_CONFIG = {
+  approved: {
+    icon: '✅', color: '#10b981',
+    title: 'Approved Successfully',
+    msg: (company) => `"${company}" has been approved. The owner has been sent an email with their login link.`,
+  },
+  rejected: {
+    icon: '❌', color: '#f43f5e',
+    title: 'Request Rejected',
+    msg: (company) => `The registration for "${company}" has been rejected. The applicant has been notified.`,
+  },
+  already: {
+    icon: '⚠️', color: '#f59e0b',
+    title: 'Already Processed',
+    msg: (company) => `This request for "${company}" was already processed.`,
+  },
+  error: {
+    icon: '🚫', color: '#f43f5e',
+    title: 'Error',
+    msg: () => 'Something went wrong. This link may be invalid or expired.',
+  },
+};
+
+export default function ApproveConfirmPage() {
+  const [params] = useSearchParams();
+  const status = params.get('status') || 'error';
+  const company = decodeURIComponent(params.get('company') || '');
+  const msg = params.get('msg') || '';
+  const cfg = STATUS_CONFIG[status] || STATUS_CONFIG.error;
+
+  return (
+    <div style={{
+      minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
+      background: 'radial-gradient(ellipse 80% 60% at 50% 30%, #0f0f1a, #06060b)',
+      padding: 24,
+    }}>
+      <div style={{
+        width: '100%', maxWidth: 440, textAlign: 'center',
+        background: '#0e0e16', border: `1px solid ${cfg.color}33`,
+        borderRadius: 24, padding: '48px 36px',
+      }}>
+        <div style={{ fontSize: 52, marginBottom: 16 }}>{cfg.icon}</div>
+        <h1 style={{ fontSize: 22, fontWeight: 900, color: '#e4e4ec', margin: '0 0 12px' }}>
+          {cfg.title}
+        </h1>
+        <p style={{ fontSize: 14, color: '#6b6b80', lineHeight: 1.7, margin: '0 0 24px' }}>
+          {cfg.msg(company) + (msg ? ' ' + decodeURIComponent(msg) : '')}
+        </p>
+        <div style={{
+          background: '#15151f', border: '1px solid #222235', borderRadius: 10,
+          padding: '12px 16px', fontSize: 11, color: '#5c5c72',
+        }}>
+          ⬡ QMEX Super Admin Portal
+        </div>
+      </div>
+    </div>
+  );
+}
+
+================================================================================
+BUILD 3 — Update App.jsx (ms/ms/App.jsx)
+Add the 3 new public routes. DO NOT remove any existing routes.
+================================================================================
+
+LOCATE ms/ms/App.jsx
+
+FIND the imports section at the top and ADD these 3 import lines (after existing imports):
+
+  import RegistrationPage from './components/RegistrationPage';
+  import RegistrationPending from './components/RegistrationPending';
+  import ApproveConfirmPage from './components/ApproveConfirmPage';
+
+FIND the <Routes> block. ADD these 3 routes BEFORE the wildcard /* route:
+
+  <Route path="/register" element={<RegistrationPage />} />
+  <Route path="/pending" element={<RegistrationPending />} />
+  <Route path="/approve-confirm" element={<ApproveConfirmPage />} />
+
+The final routes order should be:
+  /login        → LoginScreen
+  /owner-login  → OwnerLoginScreen
+  /client-login → ClientLoginScreen
+  /logout       → LogoutScreen
+  /register     → RegistrationPage       ← NEW
+  /pending      → RegistrationPending    ← NEW
+  /approve-confirm → ApproveConfirmPage  ← NEW
+  /*            → MainApp (protected)
+
+================================================================================
+BUILD 4 — Update AppContext (ms/ms/context/AppContext.jsx)
+Add companyId loading + login gate after Firebase Auth succeeds
+================================================================================
+
+LOCATE ms/ms/context/AppContext.jsx
+
+FIND the onAuthStateChanged callback. It currently reads the user doc from Firestore.
+UPDATE it to also:
+
+1. After reading users/{uid}, check user.status === 'active' AND user.isActive !== false
+   If either check fails, sign the user out and set an error message.
+
+2. If status is active, read the company doc from companies/{user.companyId}
+   Check company.status === 'active'. If suspended, sign out.
+
+3. Set companyId in context state.
+
+ADD companyId and company to the context value object so all child components can access them.
+
+The updated onAuthStateChanged logic should look like this:
+
+  onAuthStateChanged(auth, async (firebaseUser) => {
+    if (firebaseUser) {
+      try {
+        // Read user doc
+        const userSnap = await getDoc(doc(db, 'users', firebaseUser.uid));
+
+        if (!userSnap.exists()) {
+          // No user doc — not approved yet or deleted
+          await signOut(auth);
+          setCurrentUser(null);
+          setIsLoading(false);
+          return;
+        }
+
+        const userData = { id: firebaseUser.uid, ...userSnap.data() };
+
+        // Check status gate
+        if (!userData.isActive || userData.status !== 'active') {
+          await signOut(auth);
+          setCurrentUser(null);
+          setIsLoading(false);
+          return;
+        }
+
+        // Load company if companyId exists
+        let companyData = null;
+        if (userData.companyId) {
+          const companySnap = await getDoc(doc(db, 'companies', userData.companyId));
+          if (companySnap.exists()) {
+            companyData = { id: companySnap.id, ...companySnap.data() };
+            if (companyData.status !== 'active') {
+              await signOut(auth);
+              setCurrentUser(null);
+              setIsLoading(false);
+              return;
+            }
+          }
+        }
+
+        setCurrentUser(userData);
+        setCompanyId(userData.companyId || null);      // new state
+        setCompany(companyData);                        // new state
+        setIsLoading(false);
+      } catch (err) {
+        console.error('Auth state error:', err);
+        setCurrentUser(null);
+        setIsLoading(false);
+      }
+    } else {
+      setCurrentUser(null);
+      setCompanyId(null);
+      setCompany(null);
+      setIsLoading(false);
+    }
+  });
+
+ADD to useState declarations:
+  const [companyId, setCompanyId] = useState(null);
+  const [company, setCompany] = useState(null);
+
+ADD to context value:
+  companyId, company
+
+================================================================================
+BUILD 5 — Update DataContext (ms/ms/context/DataContext.jsx)
+Add companyId to all Firestore queries for tenant isolation
+================================================================================
+
+LOCATE ms/ms/context/DataContext.jsx
+
+FIND where useApp() is imported/used. ADD companyId to the destructure:
+  const { currentUser, companyId } = useApp();
+
+FIND every onSnapshot query in DataContext that queries collections like:
+  users, tasks, reports, projects, timeLogs, attendance, comms, auditLogs, finance
+
+For EACH collection query, add where('companyId', '==', companyId) as the FIRST condition.
+
+Example — if you see:
+  const q = query(collection(db, 'tasks'), where('adminId', '==', currentAdminId));
+
+Change it to:
+  const q = query(
+    collection(db, 'tasks'),
+    where('companyId', '==', companyId),
+    where('adminId', '==', currentAdminId)
+  );
+
+IMPORTANT: Only run these subscriptions when companyId is truthy. Wrap the useEffect:
+  useEffect(() => {
+    if (!companyId) return; // wait for company to load
+    // ... all onSnapshot subscriptions here
+  }, [companyId, currentUser]);
+
+FIND every write function in ActionsContext (ms/ms/context/ActionsContext.jsx).
+For every setDoc / addDoc / updateDoc that creates a new document, add companyId to the data:
+  await setDoc(doc(db, 'tasks', taskId), {
+    ...taskData,
+    companyId,  // ← ADD THIS to every new document
+  });
+
+ALSO import useApp and destructure companyId in ActionsContext:
+  const { currentUser, companyId } = useApp();
+
+================================================================================
+BUILD 6 — Update Firestore Security Rules (ms/ms/firestore.rules)
+================================================================================
+
+REPLACE the entire content of ms/ms/firestore.rules with:
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helper functions ──
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isSuperAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/superAdmins/$(request.auth.uid));
+    }
+    function sameCompany(companyId) {
+      return isSignedIn() && request.auth.token.companyId == companyId;
+    }
+    function userCompanyId() {
+      return request.auth.token.companyId;
+    }
+
+    // ── registration_requests — public create, super admin manages ──
+    match /registration_requests/{requestId} {
+      allow create: if true; // Public — anyone can register
+      allow read, update, delete: if isSuperAdmin();
+    }
+
+    // ── companies — read if same company, write via Admin SDK only ──
+    match /companies/{companyId} {
+      allow read: if isSignedIn() && sameCompany(companyId);
+      allow write: if false; // Cloud Functions / Admin SDK only
+    }
+
+    // ── superAdmins — read own doc only ──
+    match /superAdmins/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // ── users — scoped to same company ──
+    match /users/{userId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == userId ||
+        resource.data.companyId == userCompanyId()
+      );
+      allow create: if isSignedIn() &&
+        request.resource.data.companyId == userCompanyId();
+      allow update: if isSignedIn() &&
+        resource.data.companyId == userCompanyId();
+      allow delete: if false;
+    }
+
+    // ── All data collections — scoped to same company ──
+    match /tasks/{id} {
+      allow read, write: if isSignedIn() && (
+        resource == null
+          ? request.resource.data.companyId == userCompanyId()
+          : resource.data.companyId == userCompanyId()
+      );
+    }
+    match /reports/{id} {
+      allow read, write: if isSignedIn() && (
+        resource == null
+          ? request.resource.data.companyId == userCompanyId()
+          : resource.data.companyId == userCompanyId()
+      );
+    }
+    match /projects/{id} {
+      allow read, write: if isSignedIn() && (
+        resource == null
+          ? request.resource.data.companyId == userCompanyId()
+          : resource.data.companyId == userCompanyId()
+      );
+    }
+    match /timeLogs/{id} {
+      allow read, write: if isSignedIn() && (
+        resource == null
+          ? request.resource.data.companyId == userCompanyId()
+          : resource.data.companyId == userCompanyId()
+      );
+    }
+    match /attendance/{id} {
+      allow read, write: if isSignedIn() && (
+        resource == null
+          ? request.resource.data.companyId == userCompanyId()
+          : resource.data.companyId == userCompanyId()
+      );
+    }
+    match /comms/{id} {
+      allow read, write: if isSignedIn() && (
+        resource == null
+          ? request.resource.data.companyId == userCompanyId()
+          : resource.data.companyId == userCompanyId()
+      );
+    }
+    match /auditLogs/{id} {
+      allow read, write: if isSignedIn() && (
+        resource == null
+          ? request.resource.data.companyId == userCompanyId()
+          : resource.data.companyId == userCompanyId()
+      );
+    }
+    match /invites/{code} {
+      allow read: if true; // needed for invite registration
+      allow create: if isSignedIn();
+      allow update: if false;
+    }
+    match /controlPanelLogs/{id} {
+      allow read, write: if isSuperAdmin();
+    }
+  }
+}
+
+================================================================================
+BUILD 7 — Registration Requests Screen (qmex-control-panel)
+Create file: qmex-control-panel/src/components/screens/RegistrationRequests.jsx
+================================================================================
+
+CREATE FILE: qmex-control-panel/src/components/screens/RegistrationRequests.jsx
+
+import React, { useState, useEffect, useMemo } from 'react';
+import { collection, onSnapshot, query, orderBy } from 'firebase/firestore';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { db } from '../../firebase';
+import PageHeader from '../layout/PageHeader';
+
+const STATUS_COLORS = {
+  pending: '#f59e0b',
+  approved: '#10b981',
+  rejected: '#f43f5e',
+};
+
+export default function RegistrationRequests() {
+  const [requests, setRequests] = useState([]);
+  const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [processing, setProcessing] = useState(null);
+  const [toast, setToast] = useState(null);
+
+  const functions = getFunctions();
+  const manualApprove = httpsCallable(functions, 'manualApprove');
+  const manualReject = httpsCallable(functions, 'manualReject');
+
+  useEffect(() => {
+    const q = query(collection(db, 'registration_requests'), orderBy('createdAt', 'desc'));
+    const unsub = onSnapshot(q, (snap) => {
+      setRequests(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
+    return unsub;
+  }, []);
+
+  const filtered = useMemo(() => {
+    return requests
+      .filter(r => filter === 'all' || r.status === filter)
+      .filter(r => {
+        if (!search) return true;
+        const s = search.toLowerCase();
+        return r.ownerName?.toLowerCase().includes(s) ||
+          r.email?.toLowerCase().includes(s) ||
+          r.companyName?.toLowerCase().includes(s);
+      });
+  }, [requests, filter, search]);
+
+  const pendingCount = requests.filter(r => r.status === 'pending').length;
+
+  const showToast = (msg, type = 'success') => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  const handleApprove = async (req) => {
+    if (!window.confirm(`Approve "${req.companyName}"? This will create their account immediately.`)) return;
+    setProcessing(req.id);
+    try {
+      await manualApprove({ requestId: req.id });
+      showToast(`✅ ${req.companyName} approved! Owner has been emailed.`);
+    } catch (err) {
+      showToast(`Error: ${err.message}`, 'error');
+    }
+    setProcessing(null);
+  };
+
+  const handleReject = async (req) => {
+    if (!window.confirm(`Reject "${req.companyName}"? The applicant will be notified.`)) return;
+    setProcessing(req.id);
+    try {
+      await manualReject({ requestId: req.id });
+      showToast(`Rejected: ${req.companyName}`);
+    } catch (err) {
+      showToast(`Error: ${err.message}`, 'error');
+    }
+    setProcessing(null);
+  };
+
+  return (
+    <div className="fade-up">
+      {/* Toast */}
+      {toast && (
+        <div style={{
+          position: 'fixed', top: 20, right: 20, zIndex: 9999,
+          padding: '14px 20px', borderRadius: 12, fontWeight: 700, fontSize: 13,
+          background: toast.type === 'error' ? 'var(--danger)' : 'var(--success)',
+          color: '#fff', boxShadow: '0 4px 20px rgba(0,0,0,0.4)',
+        }}>{toast.msg}</div>
+      )}
+
+      <PageHeader
+        icon="📋"
+        title="Registration Requests"
+        subtitle={`${requests.length} total · ${pendingCount} pending review`}
+      />
+
+      {/* Filters */}
+      <div style={{ display: 'flex', gap: 12, marginBottom: 20, flexWrap: 'wrap', alignItems: 'center' }}>
+        <input
+          className="input"
+          placeholder="Search by name, email, or company..."
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          style={{ maxWidth: 380 }}
+        />
+        <div style={{ display: 'flex', background: 'var(--surface2)', padding: 4, borderRadius: 10, border: '1px solid var(--border)', gap: 2 }}>
+          {['all', 'pending', 'approved', 'rejected'].map(f => (
+            <button key={f} onClick={() => setFilter(f)} style={{
+              padding: '6px 14px', borderRadius: 7, border: 'none',
+              background: filter === f ? 'var(--surface)' : 'transparent',
+              color: filter === f ? (f === 'all' ? 'var(--text)' : STATUS_COLORS[f]) : 'var(--text-muted)',
+              fontWeight: 800, fontSize: 12, cursor: 'pointer', textTransform: 'capitalize',
+              transition: 'all 0.15s', display: 'flex', alignItems: 'center', gap: 5,
+            }}>
+              {f === 'pending' && pendingCount > 0 && (
+                <span style={{
+                  background: STATUS_COLORS.pending, color: '#fff',
+                  borderRadius: '50%', width: 16, height: 16,
+                  fontSize: 10, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontWeight: 900,
+                }}>{pendingCount}</span>
+              )}
+              {f.charAt(0).toUpperCase() + f.slice(1)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="table-wrap">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Owner</th>
+              <th>Company</th>
+              <th>Email</th>
+              <th>Submitted</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && (
+              <tr><td colSpan={6} style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>Loading...</td></tr>
+            )}
+            {!loading && filtered.length === 0 && (
+              <tr><td colSpan={6} style={{ textAlign: 'center', padding: 48, color: 'var(--text-muted)' }}>
+                {search || filter !== 'all' ? 'No matching requests.' : 'No registration requests yet.'}
+              </td></tr>
+            )}
+            {filtered.map(req => {
+              const color = STATUS_COLORS[req.status] || 'var(--text-muted)';
+              const isProcessing = processing === req.id;
+              return (
+                <tr key={req.id}>
+                  <td style={{ fontWeight: 700 }}>{req.ownerName}</td>
+                  <td style={{ fontWeight: 700, color: 'var(--accent)' }}>{req.companyName}</td>
+                  <td style={{ fontSize: 13, color: 'var(--text-muted)' }}>{req.email}</td>
+                  <td style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    {req.createdAt ? new Date(req.createdAt).toLocaleDateString('en-IN', {
+                      day: '2-digit', month: 'short', year: 'numeric',
+                    }) : '-'}
+                  </td>
+                  <td>
+                    <span className="badge" style={{ background: color + '22', color }}>
+                      {req.status === 'pending' && '● '}{req.status}
+                    </span>
+                  </td>
+                  <td>
+                    {req.status === 'pending' ? (
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          className="btn btn-sm"
+                          disabled={isProcessing}
+                          onClick={() => handleApprove(req)}
+                          style={{ color: 'var(--success)', borderColor: 'var(--success)44', opacity: isProcessing ? 0.5 : 1 }}
+                        >
+                          {isProcessing ? '...' : '✅ Approve'}
+                        </button>
+                        <button
+                          className="btn btn-sm btn-danger"
+                          disabled={isProcessing}
+                          onClick={() => handleReject(req)}
+                          style={{ opacity: isProcessing ? 0.5 : 1 }}
+                        >
+                          ❌ Reject
+                        </button>
+                      </div>
+                    ) : (
+                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        {req.processedAt ? new Date(req.processedAt).toLocaleDateString() : '—'}
+                        {req.companyId && (
+                          <div style={{ fontSize: 10, fontFamily: 'monospace', marginTop: 2 }}>{req.companyId.slice(0, 24)}...</div>
+                        )}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+ALSO UPDATE: qmex-control-panel/src/components/layout/Sidebar.jsx
+
+FIND the NAV_ITEMS array and ADD this entry after Dashboard:
+  { path: '/requests', label: 'Registrations', icon: FiUserPlus },
+
+FIND the FiUserPlus import at the top — it should already be there.
+If not, add FiUserPlus to the react-icons/fi import line.
+
+ALSO UPDATE: qmex-control-panel/src/App.jsx
+
+ADD import:
+  import RegistrationRequests from './components/screens/RegistrationRequests';
+
+ADD route inside <Routes>:
+  <Route path="/requests" element={<RegistrationRequests />} />
+
+================================================================================
+VERIFICATION — Run these checks after all 7 builds
+================================================================================
+
+CHECK 1 — New files exist:
+  ls ms/ms/components/RegistrationPage.jsx
+  ls ms/ms/components/RegistrationPending.jsx
+  ls ms/ms/components/ApproveConfirmPage.jsx
+  ls ms/ms/functions/index.js
+  ls ms/ms/functions/emailTemplates.js
+  ls qmex-control-panel/src/components/screens/RegistrationRequests.jsx
+
+CHECK 2 — Routes added to App.jsx:
+  grep -n "register\|pending\|approve-confirm" ms/ms/App.jsx
+
+CHECK 3 — companyId in AppContext:
+  grep -n "companyId" ms/ms/context/AppContext.jsx
+
+CHECK 4 — companyId in DataContext queries:
+  grep -n "companyId" ms/ms/context/DataContext.jsx | head -10
+
+CHECK 5 — Firestore rules updated:
+  grep -n "registration_requests\|companies" ms/ms/firestore.rules
+
+CHECK 6 — Control Panel route added:
+  grep -n "requests\|RegistrationRequests" qmex-control-panel/src/App.jsx
+
+CHECK 7 — Parse all new files:
+  node -e "
+  const {parse}=require('@babel/parser');
+  const fs=require('fs');
+  [
+    'ms/ms/components/RegistrationPage.jsx',
+    'ms/ms/components/RegistrationPending.jsx',
+    'ms/ms/components/ApproveConfirmPage.jsx',
+    'qmex-control-panel/src/components/screens/RegistrationRequests.jsx',
+  ].forEach(f=>{
+    try{
+      if(!fs.existsSync(f)){console.log('MISSING:',f);return;}
+      parse(fs.readFileSync(f,'utf8'),{sourceType:'module',plugins:['jsx']});
+      console.log('OK:',f);
+    }catch(e){console.log('FAIL:',f,e.message.slice(0,80));}
+  });"
+
+================================================================================
+SETUP NOTES (Do after implementation)
+================================================================================
+
+1. INSTALL CLOUD FUNCTION DEPS:
+   cd ms/ms/functions && npm install
+
+2. SET SENDGRID API KEY:
+   firebase functions:config:set sendgrid.key="YOUR_SENDGRID_API_KEY"
+   Get a free key at: https://sendgrid.com
+   Or use any transactional email service — update sendEmail() in index.js
+
+3. UPDATE SENDER EMAIL in emailTemplates.js:
+   Change: from: { email: 'noreply@qmex.io', name: 'QMEX Platform' }
+   To: from: { email: 'balasamy8888@gmail.com', name: 'QMEX Platform' }
+   (Must be a verified sender in SendGrid)
+
+4. DEPLOY CLOUD FUNCTIONS:
+   cd ms/ms && firebase deploy --only functions
+
+5. DEPLOY FIRESTORE RULES:
+   cd ms/ms && firebase deploy --only firestore:rules
+
+6. SEED FIRST SUPER ADMIN (run once in Firestore console or via script):
+   Collection: superAdmins
+   Document ID: [Firebase Auth UID of balasamy8888@gmail.com]
+   Fields: { name: "Super Admin", email: "balasamy8888@gmail.com", role: "super_admin", createdAt: "..." }
+
+7. TEST THE FULL FLOW:
+   a. Go to /register — fill form
+   b. Check Firestore — registration_requests should have new pending doc
+   c. Check balasamy8888@gmail.com — approval email should arrive
+   d. Click Approve — owner gets password setup email
+   e. Owner sets password → logs in → dashboard loads
+
+================================================================================
+SUMMARY OF ALL BUILDS
+================================================================================
+
+  BUILD 1  functions/index.js + emailTemplates.js         5 Cloud Functions
+  BUILD 2  RegistrationPage.jsx + Pending + Confirm       3 UI screens
+  BUILD 3  App.jsx routes update                          3 new routes
+  BUILD 4  AppContext.jsx — login gate + companyId        Security gate
+  BUILD 5  DataContext + ActionsContext — companyId        Tenant isolation
+  BUILD 6  firestore.rules                                 Database security
+  BUILD 7  RegistrationRequests.jsx + sidebar route       Control Panel screen
+
+================================================================================
+END OF PROMPT
+================================================================================

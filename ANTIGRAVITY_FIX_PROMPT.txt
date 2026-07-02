@@ -1,0 +1,526 @@
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  QMEX MANAGEMENT SYSTEM — COMPLETE BUG FIX INSTRUCTIONS
+  Paste this entire prompt. Fix every issue listed. Do not skip any.
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+You are fixing a React 18 + Firebase 11 + Vite 5 management system.
+The project root is: ms/ms/
+All paths below are relative to ms/ms/
+
+Fix ALL of the following issues exactly as described. After every fix,
+verify the file parses correctly (no syntax errors). Do not change any
+logic that is not mentioned. Do not reformat unrelated code.
+
+════════════════════════════════════════════════════════════════
+SECTION 1 — SECURITY FIXES  (Fix these FIRST — highest risk)
+════════════════════════════════════════════════════════════════
+
+── FIX S1: Firestore rules — users can self-escalate their own role ──
+FILE: firestore.rules
+LOCATION: The `allow update` rule for the /users/{userId} collection (around line 62).
+CURRENT CODE:
+  allow update: if isSignedIn() && (
+    isOwner()
+    || (isAdmin() && resource.data.adminId == request.auth.uid)
+    || request.auth.uid == userId
+  );
+PROBLEM: The third condition (request.auth.uid == userId) allows any user to
+  write ANY field to their own document — including escalating role to "admin"
+  or "owner", or changing their adminId to another branch.
+FIX: Add a field restriction to the self-update condition so users can only
+  update safe profile fields (not role, adminId, ownerId):
+  allow update: if isSignedIn() && (
+    isOwner()
+    || (isAdmin() && resource.data.adminId == request.auth.uid)
+    || (request.auth.uid == userId
+        && !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['role', 'adminId', 'ownerId', 'salary']))
+  );
+
+── FIX S2: Firestore rules — anyone can create reports for any branch ──
+FILE: firestore.rules
+LOCATION: The /reports/{reportId} collection, `allow create` rule (around line 135).
+CURRENT CODE:
+  allow create: if isSignedIn();
+PROBLEM: Any authenticated user — including clients — can create a report with
+  any adminId, injecting records into other branches' data.
+FIX: Replace with:
+  allow create: if isSignedIn() && (
+    isOwner()
+    || request.resource.data.adminId == getUserData().adminId
+    || request.resource.data.userId == request.auth.uid
+  );
+
+── FIX S3: Firestore rules — anyone can create/update documents ──
+FILE: firestore.rules
+LOCATION: The /documents/{docId} collection (around line 339).
+CURRENT CODE:
+  allow create, update: if isSignedIn();
+PROBLEM: Any authenticated user can create or modify documents with any adminId.
+FIX: Replace with:
+  allow create: if isSignedIn() && (
+    isOwner()
+    || request.resource.data.adminId == getUserData().adminId
+  );
+  allow update: if isSignedIn() && (
+    isOwner()
+    || isSameBranch(resource.data.adminId)
+  );
+
+── FIX S4: Firestore rules — anyone can create notifications for anyone ──
+FILE: firestore.rules
+LOCATION: The /notifications/{notifId} collection, `allow create` rule (around line 224).
+CURRENT CODE:
+  allow create: if isSignedIn();
+PROBLEM: Any authenticated user can create a notification targeting any other
+  user, with arbitrary content — a social engineering / spam vector.
+FIX: Replace with:
+  allow create: if isSignedIn() && (
+    isOwner()
+    || isAdminOrOwner()
+    || request.resource.data.adminId == getUserData().adminId
+  );
+
+── FIX S5: Firestore rules — anyone can create/update attendance ──
+FILE: firestore.rules
+LOCATION: The /attendance/{attendanceId} collection (around line 187).
+CURRENT CODE:
+  allow create, update: if isSignedIn();
+PROBLEM: Any employee can create fake attendance records for themselves or
+  others, with any adminId, for any date.
+FIX: Replace with:
+  allow create: if isSignedIn() && (
+    isAdminOrOwner()
+    || (request.resource.data.userId == request.auth.uid
+        && request.resource.data.adminId == getUserData().adminId)
+  );
+  allow update: if isSignedIn() && (
+    isAdminOrOwner()
+    || isSameBranch(resource.data.adminId)
+  );
+
+── FIX S6: File upload — no size or type validation ──
+FILE: components/SettingsScreen.jsx
+PROBLEM: The logo file input accepts any file with no size check. A 50MB file
+  will crash the browser tab. Files > ~700KB will silently fail the Firestore
+  write (1MB document limit).
+FIX: Find the onChange handler for the logo <input type="file"> and add at the
+  top of the handler function:
+  if (file.size > 2_000_000) {
+    alert("Logo must be under 2MB. Please compress the image first.");
+    return;
+  }
+  const validTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'];
+  if (!validTypes.includes(file.type)) {
+    alert("Only PNG, JPG, GIF, WEBP, or SVG images are allowed.");
+    return;
+  }
+
+════════════════════════════════════════════════════════════════
+SECTION 2 — CRITICAL DATA INTEGRITY
+════════════════════════════════════════════════════════════════
+
+── FIX D1: Leave approval is non-atomic — 3 separate writes ──
+FILE: App.jsx
+LOCATION: The `approveLeave` function. Find the block starting around:
+  await updateDoc(doc(db, "leaves", leaveId), { status: "approved", ... });
+  // then a for loop calling markAttendance
+  // then await updateDoc for leaveBalance
+
+PROBLEM: Three sequential awaits — if the network drops after the first write,
+  leave is "approved" but attendance and balance are never updated. The data
+  is now permanently inconsistent with no recovery path.
+
+FIX: Replace those three separate operations with a single writeBatch so they
+  all succeed or all fail together. Here is the replacement:
+
+  const batch = writeBatch(db);
+
+  // 1. Approve the leave document
+  batch.update(doc(db, "leaves", leaveId), {
+    status: "approved",
+    approvedBy: currentUser.id,
+    approvedAt: new Date().toISOString()
+  });
+
+  // 2. Write attendance for every date in the leave range
+  for (const dateStr of dateStrings) {
+    const attId = `${leave.userId}_${dateStr}`;
+    batch.set(doc(db, "attendance", attId), {
+      userId: leave.userId,
+      adminId: currentAdminId,
+      date: dateStr,
+      status: "on-leave",
+      leaveRequestId: leaveId,
+      leaveType: leave.type,
+      leaveCategory: leave.leaveCategory || "full-day"
+    }, { merge: true });
+  }
+
+  // 3. Decrement leave balance
+  if (leave.type && ["sick", "casual", "annual"].includes(leave.type)) {
+    const balanceField = `leaveBalance.${leave.type}`;
+    batch.update(doc(db, "users", leave.userId), {
+      [balanceField]: increment(-days)
+    });
+  }
+
+  await batch.commit();
+
+  // 4. Notify user (after batch succeeds)
+  notifyUser(leave.userId, {
+    title: "Leave Approved",
+    text: `Your ${leave.type} leave from ${leave.from} has been approved`,
+    icon: "✅",
+    link: "leave"
+  });
+
+── FIX D2: Task creation — taskTracker written as separate call after tasks ──
+FILE: App.jsx
+LOCATION: The `createTask` function. Find:
+  await setDoc(doc(db, "tasks", newTask.id), newTask);
+  ...
+  await setDoc(doc(db, "taskTracker", newTask.id), { ... });
+
+PROBLEM: If the first write succeeds and second fails, a task exists without
+  a tracker record, breaking all time-tracking and analytics for that task.
+
+FIX: Combine into one batch:
+  const batch = writeBatch(db);
+  batch.set(doc(db, "tasks", newTask.id), newTask);
+  batch.set(doc(db, "taskTracker", newTask.id), {
+    ...newTask,
+    trackingCode: `QMEX-T-${newTask.id.slice(-6).toUpperCase()}`,
+    history: [{ status: newTask.status, time: new Date().toISOString(), updatedBy: currentUser.name }]
+  });
+  await batch.commit();
+
+  Remove the two separate await setDoc calls and replace with the batch above.
+  Keep all other logic (notification, template, logAction) OUTSIDE the batch
+  and AFTER await batch.commit().
+
+── FIX D3: deleteProject leaves taskTracker orphan records ──
+FILE: App.jsx
+LOCATION: The `deleteProject` function. Find the forEach loop that iterates
+  over project tasks and calls batch.delete(doc(db, "tasks", t.id)).
+
+PROBLEM: Only the tasks collection record is deleted. The matching taskTracker
+  document is never cleaned up, creating permanently orphaned tracker data.
+
+FIX: Inside the same forEach loop, add a second batch.delete call:
+  batch.delete(doc(db, "tasks", t.id));
+  batch.delete(doc(db, "taskTracker", t.id));  // ADD THIS LINE
+
+── FIX D4: Invoice overdue check uses string date comparison ──
+FILE: components/FinanceHub.jsx
+LOCATION: The `getInvoiceStatus` function (or equivalent). Find:
+  if (inv.dueDate && inv.dueDate < today()) return 'overdue';
+
+PROBLEM: String comparison of "2025-9-01" vs "2025-10-01" fails because "9"
+  sorts after "1" alphabetically. Single-digit month/day values break the
+  overdue check.
+
+FIX: Replace string comparison with proper Date objects:
+  if (inv.dueDate && new Date(inv.dueDate) < new Date()) return 'overdue';
+
+  Do the same for every other date string comparison in this file that checks
+  if a date is in the past or future.
+
+── FIX D5: Leave approve button has no double-click protection ──
+FILE: components/LeaveScreen.jsx  (or wherever the approve button is rendered)
+PROBLEM: Rapid double-click fires two `increment(-days)` calls, creating a
+  negative leave balance.
+FIX: Find the approve button. Add a local `approving` state:
+  const [approving, setApproving] = useState(false);
+
+  In the approve handler, set approving=true at the start and false in finally:
+  setApproving(true);
+  try { ... await onApproveLeave(leave.id); }
+  finally { setApproving(false); }
+
+  Add to the button: disabled={approving}
+
+════════════════════════════════════════════════════════════════
+SECTION 3 — PERFORMANCE & MEMORY FIXES
+════════════════════════════════════════════════════════════════
+
+── FIX P1: Remove users array from localStorage — QuotaExceededError risk ──
+FILE: App.jsx
+LOCATION: Find this exact line (around line 311):
+  useEffect(() => { localStorage.setItem("qmex_users", JSON.stringify(users)); }, [users]);
+
+PROBLEM: Serializes and saves the entire users array to localStorage on EVERY
+  real-time Firestore update. With 100+ users this writes megabytes on every
+  change and will crash with QuotaExceededError.
+
+FIX: Delete this entire useEffect line. Users are already in React state and
+  Firestore's persistentLocalCache handles offline support.
+
+── FIX P2: 3 setTimeout calls without cleanup — memory leaks ──
+FILE: App.jsx
+
+FIND AND FIX these three patterns in these functions:
+
+  A) In the attendance sync handler (around line 2979):
+     setMessage("Attendance synchronized!");
+     setTimeout(() => setMessage(""), 3000);
+
+  B) In ProfileScreen component (around line 4875):
+     setMessage("Profile updated successfully!");
+     setTimeout(() => setMessage(""), 3000);
+
+  C) In the employee register handler (around line 5207):
+     setTimeout(() => setMessage(""), 3000);
+
+For each one, these are inside event handler functions (not useEffect), so
+the correct fix is to store the timer ID and clear it if the function is
+called again:
+
+  // At the top of the component that owns `message` state, add:
+  const messageTimerRef = useRef(null);
+
+  // Replace each  setTimeout(() => setMessage(""), 3000)  with:
+  if (messageTimerRef.current) clearTimeout(messageTimerRef.current);
+  messageTimerRef.current = setTimeout(() => setMessage(""), 3000);
+
+  NOTE: The logout setTimeout (line 1198) is intentional UX — leave it alone.
+  The automation engine setTimeout on line 749 is already assigned to a
+  const — leave it alone.
+
+── FIX P3: Expensive filter in ChatScreen recomputes on every render ──
+FILE: components/ChatScreen.jsx
+LOCATION: Find where displayedMessages is computed by filtering allMessages
+  with a search string. Currently it is a plain variable (not memoized).
+
+PROBLEM: With 1000+ messages, this O(n) filter runs on every render including
+  scroll events and unrelated state changes.
+
+FIX: Wrap in useMemo. Replace:
+  const displayedMessages = allMessages.filter(m => ...)
+  WITH:
+  const displayedMessages = useMemo(
+    () => allMessages.filter(m => ...),
+    [allMessages, searchQuery]   // use whatever the actual dep variables are
+  );
+  Make sure useMemo is imported at the top of the file.
+
+── FIX P4: ChatScreen availableMentions filter not memoized ──
+FILE: components/ChatScreen.jsx
+LOCATION: Find the availableMentions computation (filters users array).
+PROBLEM: Same as P3 — runs on every render.
+FIX: Wrap in useMemo with [users, searchQuery] or appropriate deps.
+
+════════════════════════════════════════════════════════════════
+SECTION 4 — UX & CORRECTNESS FIXES
+════════════════════════════════════════════════════════════════
+
+── FIX U1: All submit buttons stay enabled during async operations ──
+FILES: components/CreateTaskModal.jsx, components/FinanceHub.jsx,
+       components/LeaveScreen.jsx, and any other form with a submit button.
+
+PROBLEM: Users can click submit multiple times before the async Firestore
+  write completes, creating duplicate records.
+
+FIX: For each form that has an async submit handler:
+  1. Check if there is already an `isLoading` or `saving` state variable.
+  2. If yes — make sure the submit button has: disabled={isLoading} (or
+     disabled={saving}).
+  3. If no — add a local state: const [saving, setSaving] = useState(false);
+     Set it true at the start of the handler and false in the finally block.
+  4. Add visual feedback: change button text to "Saving..." when disabled.
+
+Specifically for CreateTaskModal.jsx:
+  Find the submit button at the bottom of the form.
+  The component already tracks loading state — find the variable and add
+  disabled={isLoading || saving} to the button element.
+
+── FIX U2: ContentCalendarScreen shows "undefined" in project dropdown ──
+FILE: components/ContentCalendarScreen.jsx
+LOCATION: Find the <select> or <option> that renders project names. Currently:
+  {projects.map(p => <option key={p.id} value={p.id}>{p.title} ({p.clientName})</option>)}
+
+PROBLEM: When p.clientName is undefined, the dropdown shows "My Project (undefined)".
+
+FIX: Replace with:
+  {projects.map(p => (
+    <option key={p.id} value={p.id}>
+      {p.title}{p.clientName ? ` (${p.clientName})` : ''}
+    </option>
+  ))}
+
+── FIX U3: AttendanceSheet only highlights Sunday — misses Saturday ──
+FILE: components/AttendanceSheet.jsx
+LOCATION: Find where isWeekendDay is defined. Currently:
+  const isWeekendDay = new Date(year, month, d).getDay() === 0;
+  This checks only Sunday (day 0).
+
+PROBLEM: Saturday (day 6) is also a weekend but doesn't get highlighted.
+
+FIX: Replace with:
+  const dayOfWeek = new Date(year, month, d).getDay();
+  const isWeekendDay = dayOfWeek === 0 || dayOfWeek === 6;
+
+  Also update the label to show "SAT" for Saturday and "SUN" for Sunday:
+  {dayOfWeek === 0 ? <div style={{ fontSize: 7, fontWeight: 800 }}>SUN</div>
+   : dayOfWeek === 6 ? <div style={{ fontSize: 7, fontWeight: 800 }}>SAT</div>
+   : null}
+
+── FIX U4: ProjectCard — undefined assignees inflate team member count ──
+FILE: components/ProjectCard.jsx
+LOCATION: Find where a Set is used to count unique assignees, around:
+  new Set(projectTasks.map(t => t.assignedTo))
+
+PROBLEM: Unassigned tasks have assignedTo = null or undefined. These push
+  undefined into the Set, making the member count show 1 more than actual.
+
+FIX: Add .filter(Boolean) before creating the Set:
+  new Set(projectTasks.map(t => t.assignedTo).filter(Boolean))
+
+── FIX U5: FinanceHub modal has no input validation before submit ──
+FILE: components/FinanceHub.jsx
+LOCATION: Find the invoice creation submit handler. It currently writes to
+  Firestore without any pre-validation.
+
+PROBLEM: Invoices can be created with 0 line items, empty invoice numbers,
+  and negative unit prices — producing NaN totals that break financial reports.
+
+FIX: Add validation at the start of the invoice submit handler:
+  if (!invoiceNumber || invoiceNumber.trim() === '') {
+    alert("Please enter an invoice number.");
+    return;
+  }
+  if (!lineItems || lineItems.length === 0) {
+    alert("Please add at least one line item.");
+    return;
+  }
+  const hasInvalidAmount = lineItems.some(
+    item => isNaN(parseFloat(item.unitPrice)) || parseFloat(item.unitPrice) < 0 ||
+            isNaN(parseFloat(item.quantity)) || parseFloat(item.quantity) <= 0
+  );
+  if (hasInvalidAmount) {
+    alert("All line items must have a positive quantity and unit price.");
+    return;
+  }
+
+════════════════════════════════════════════════════════════════
+SECTION 5 — DEAD CODE CLEANUP
+════════════════════════════════════════════════════════════════
+
+── FIX C1: Delete 3 broken stub component files ──
+The following files have broken syntax (missing closing brackets) and are
+NEVER imported anywhere. They are dead code that will break any automated
+build tools that parse all .jsx files.
+
+DELETE these files entirely:
+  - components/BarChart.jsx        (real implementation is in App.jsx)
+  - components/PieChart.jsx        (real implementation is in App.jsx)
+  - components/ClockInOut.jsx      (real implementation is in App.jsx)
+
+NOTE: Do NOT delete components/AnnouncementsScreen.jsx — it was recently
+  updated with a full working implementation and IS used.
+
+════════════════════════════════════════════════════════════════
+SECTION 6 — CODE QUALITY
+════════════════════════════════════════════════════════════════
+
+── FIX Q1: Remove redundant branchId from getDataScope ──
+FILE: utils/accessControl.js
+LOCATION: The `getDataScope` function. Find:
+  if (role === 'admin') return { type: 'branch', adminId: user.id, branchId: user.id };
+
+PROBLEM: branchId duplicates adminId. Nothing in the codebase uses branchId
+  from this object. It creates confusion.
+
+FIX: Remove the branchId field:
+  if (role === 'admin') return { type: 'branch', adminId: user.id };
+
+── FIX Q2: Automation engine useEffect depends on data arrays ──
+FILE: App.jsx
+LOCATION: The automation engine useEffect that starts the 60-second interval.
+  Its dependency array currently includes tasks, invoices, projects, automations.
+
+PROBLEM: When any task changes in Firestore, this effect re-runs, cancelling
+  and restarting the 60s interval. Since the engine reads from a ref (not
+  the closure), data arrays don't need to be in deps.
+
+FIX: The dependency array for the interval-starting useEffect should only
+  contain: [currentAdminId, currentUser?.id]
+
+  The separate useEffect that UPDATES the ref should keep all data deps:
+  useEffect(() => {
+    automationDataRef.current = { tasks, invoices, projects, automations, currentAdminId, currentUser };
+  }, [tasks, invoices, projects, automations, currentAdminId, currentUser]);
+
+════════════════════════════════════════════════════════════════
+VERIFICATION — Run after all fixes
+════════════════════════════════════════════════════════════════
+
+After completing all fixes above, run this verification:
+
+1. Parse check every modified file:
+   node -e "
+   const p = require('@babel/parser');
+   const fs = require('fs');
+   ['App.jsx','firestore.rules','components/FinanceHub.jsx',
+    'components/ChatScreen.jsx','components/AttendanceSheet.jsx',
+    'components/ContentCalendarScreen.jsx','components/ProjectCard.jsx',
+    'components/LeaveScreen.jsx','utils/accessControl.js',
+    'components/SettingsScreen.jsx'
+   ].forEach(f => {
+     try {
+       if (!f.endsWith('.rules')) {
+         const code = fs.readFileSync(f,'utf8');
+         p.parse(code,{sourceType:'module',plugins:['jsx']});
+         console.log('✅',f);
+       } else {
+         console.log('⬛',f,'(rules — skip parser)');
+       }
+     } catch(e) { console.log('❌',f,e.message.split(\"\\n\")[0]); }
+   });
+   "
+
+2. Confirm the following are gone:
+   - grep -n "qmex_users" App.jsx  →  should return nothing
+   - grep -n "inv.dueDate < today()" components/FinanceHub.jsx  →  should return nothing
+   - ls components/BarChart.jsx components/PieChart.jsx  →  should say "No such file"
+
+3. Confirm the following are present:
+   - grep -n "affectedKeys" firestore.rules  →  should return the S1 fix
+   - grep -n "batch.delete.*taskTracker" App.jsx  →  should return the D3 fix
+   - grep -n "batch.commit" App.jsx  →  should return both D1 and D2 fixes
+
+════════════════════════════════════════════════════════════════
+CONTEXT — Stack + key architecture decisions (READ FIRST)
+════════════════════════════════════════════════════════════════
+
+Stack:
+- React 18.3.1 + Firebase 11.10.0 + Vite 5 + React Router DOM 7
+- Firestore as sole database (no REST API)
+- Auth via Firebase Authentication (email/password + Google)
+
+Key patterns already in use (DON'T change these):
+- writeBatch(db) — already imported and used in deleteProject, deleteUser
+- increment() — already imported from firebase/firestore
+- safeSnap() — wrapper around onSnapshot with error handling
+- batchSnap() — handles Firestore 'in' query >30 limit by chunking
+- sanitizeForDB() — strip HTML before writing strings to Firestore
+- ACCESS_MATRIX in utils/accessControl.js — single source of truth for RBAC
+
+Role hierarchy (5 tiers):
+  owner > admin > team_leader > employee > client
+
+Field naming conventions:
+- adminId = the branch admin's Firebase UID (partition key for all data)
+- assignedTo = single string user ID (not an array)
+- teamLeaderId = stored on employee documents, points to their leader's ID
+
+The firestore.rules file uses these helper functions already defined at top:
+  getUserData() — reads the caller's user doc from /users/{uid}
+  isOwner() — role == 'owner'
+  isAdmin() — role == 'owner' or 'admin'
+  isAdminOrOwner() — same as isAdmin()
+  isSameBranch(resourceAdminId) — checks caller's adminId matches resource
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+END OF INSTRUCTIONS — 22 fixes total across 10 files
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

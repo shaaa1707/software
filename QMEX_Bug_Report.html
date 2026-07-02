@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QMEX Bug Audit Report</title>
+<style>
+  :root { --bg: #0d1117; --surface: #161b22; --surface2: #1c2333; --border: #30363d; --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff; --red: #f85149; --orange: #d29922; --yellow: #e3b341; --green: #3fb950; --purple: #bc8cff; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; padding: 24px; }
+  .container { max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 28px; font-weight: 800; margin-bottom: 8px; background: linear-gradient(135deg, var(--red), var(--orange)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .subtitle { color: var(--muted); font-size: 14px; margin-bottom: 32px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 32px; }
+  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; text-align: center; }
+  .stat .num { font-size: 32px; font-weight: 900; }
+  .stat .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-top: 4px; }
+  .critical .num { color: var(--red); }
+  .high .num { color: var(--orange); }
+  .medium .num { color: var(--yellow); }
+  .low .num { color: var(--green); }
+  .phase { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; margin-bottom: 24px; overflow: hidden; }
+  .phase-header { padding: 20px 24px; cursor: pointer; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); }
+  .phase-header:hover { background: var(--surface2); }
+  .phase-header h2 { font-size: 18px; font-weight: 700; flex: 1; }
+  .phase-badge { font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 20px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .badge-critical { background: rgba(248,81,73,0.15); color: var(--red); }
+  .badge-high { background: rgba(210,153,34,0.15); color: var(--orange); }
+  .badge-medium { background: rgba(227,179,65,0.15); color: var(--yellow); }
+  .badge-low { background: rgba(63,185,80,0.15); color: var(--green); }
+  .bug-list { padding: 0; }
+  .bug { padding: 16px 24px; border-bottom: 1px solid var(--border); }
+  .bug:last-child { border-bottom: none; }
+  .bug-title { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .bug-file { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 12px; color: var(--accent); background: rgba(88,166,255,0.1); padding: 2px 8px; border-radius: 4px; }
+  .bug-line { font-family: monospace; font-size: 11px; color: var(--purple); }
+  .bug-desc { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+  .bug-fix { font-size: 13px; color: var(--green); }
+  .bug-fix::before { content: "Fix → "; font-weight: 700; }
+  code { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 12px; background: var(--surface2); padding: 1px 5px; border-radius: 4px; color: var(--orange); }
+  .plan { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; margin-top: 32px; }
+  .plan h2 { font-size: 20px; font-weight: 800; margin-bottom: 16px; color: var(--accent); }
+  .plan-phase { margin-bottom: 20px; }
+  .plan-phase h3 { font-size: 15px; font-weight: 700; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+  .plan-phase ul { padding-left: 20px; }
+  .plan-phase li { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .plan-phase li strong { color: var(--text); }
+  .step-num { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; background: var(--accent); color: var(--bg); border-radius: 50%; font-size: 12px; font-weight: 800; flex-shrink: 0; }
+  .total-bar { margin-top: 32px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 24px; display: flex; align-items: center; gap: 16px; }
+  .total-bar .total-num { font-size: 40px; font-weight: 900; color: var(--red); }
+  .total-bar .total-label { font-size: 14px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🐛 QMEX Bug Audit Report</h1>
+  <p class="subtitle">Full-stack audit of App.jsx, 75 components, utils, Firebase config &amp; security rules — March 2026</p>
+
+  <div class="stats">
+    <div class="stat critical"><div class="num">5</div><div class="label">Critical</div></div>
+    <div class="stat high"><div class="num">8</div><div class="label">High</div></div>
+    <div class="stat medium"><div class="num">14</div><div class="label">Medium</div></div>
+    <div class="stat low"><div class="num">6</div><div class="label">Low</div></div>
+  </div>
+
+  <div class="total-bar">
+    <div class="total-num">33</div>
+    <div><div style="font-weight:700;font-size:16px">Total Bugs Found</div><div class="total-label">Across App.jsx · 75 components · utils · firebase config · firestore rules</div></div>
+  </div>
+
+  <!-- ═══════════ CRITICAL ═══════════ -->
+  <div class="phase" style="margin-top:32px">
+    <div class="phase-header">
+      <h2>🔴 Critical — App-breaking / data loss</h2>
+      <span class="phase-badge badge-critical">5 bugs</span>
+    </div>
+    <div class="bug-list">
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-critical">C1</span> Notification listener queries empty string on mount</div>
+        <div><span class="bug-file">App.jsx</span> <span class="bug-line">Line 628</span></div>
+        <div class="bug-desc"><code>where("targetUserId", "==", currentUser?.id ?? "")</code> — On first render, <code>currentUser</code> is null, so it queries <code>targetUserId == ""</code>. This fetches zero or wrong notifications. The listener doesn't re-subscribe when currentUser arrives because the useEffect deps may not trigger a re-run for this specific change.</div>
+        <div class="bug-fix">Guard the entire listener setup: <code>if (!currentUser?.id) return;</code> at the top, and include <code>currentUser?.id</code> in deps.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-critical">C2</span> Task notification loop iterates over string characters</div>
+        <div><span class="bug-file">App.jsx</span> <span class="bug-line">Line 1295-1296 (pre-fix)</span></div>
+        <div class="bug-desc"><code>for (const uid of newTask.assignedTo)</code> — <code>assignedTo</code> is a single string ID (e.g. <code>"abc123"</code>). <code>for...of</code> on a string iterates characters: <code>"a"</code>, <code>"b"</code>, <code>"c"</code>… This fires 6+ bogus notifications per task creation. <em>Note: This was partially fixed in the previous session but needs verification.</em></div>
+        <div class="bug-fix">Already patched with <code>Array.isArray</code> guard. Verify the fix is live and test.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-critical">C3</span> DashboardScreen <code>.includes()</code> on string assignedTo</div>
+        <div><span class="bug-file">components/DashboardScreen.jsx</span> <span class="bug-line">Line 40</span></div>
+        <div class="bug-desc"><code>t.assignedTo?.includes(userId)</code> — When <code>assignedTo</code> is a string like <code>"user_123"</code>, <code>.includes("user_1")</code> returns <code>true</code> because it's a substring match. Users see tasks that aren't theirs.</div>
+        <div class="bug-fix">Replace with <code>t.assignedTo === userId</code> (strict equality, since assignedTo is always a string).</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-critical">C4</span> Firestore rules <code>data.id</code> field doesn't exist</div>
+        <div><span class="bug-file">firestore.rules</span> <span class="bug-line">Lines 37-38</span></div>
+        <div class="bug-desc"><code>isSameBranch()</code> compares <code>data.id == resourceAdminId</code> for admin users. But user documents may not have an <code>id</code> field stored in Firestore (it's typically the document key, not a field). This means admin-level branch access checks silently fail.</div>
+        <div class="bug-fix">Replace <code>data.id</code> with <code>request.auth.uid</code> in the admin check.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-critical">C5</span> ClientPortal crashes on undefined task status</div>
+        <div><span class="bug-file">components/ClientPortal.jsx</span> <span class="bug-line">Line 165</span></div>
+        <div class="bug-desc"><code>t.status.toUpperCase()</code> — If any task has <code>status: undefined</code> or <code>null</code>, this crashes the entire Client Portal with a TypeError.</div>
+        <div class="bug-fix">Guard with <code>(t.status || "pending").toUpperCase()</code>.</div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ═══════════ HIGH ═══════════ -->
+  <div class="phase">
+    <div class="phase-header">
+      <h2>🟠 High — Data corruption / silent failures</h2>
+      <span class="phase-badge badge-high">8 bugs</span>
+    </div>
+    <div class="bug-list">
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-high">H1</span> Automation engine stale closure on <code>currentUser</code></div>
+        <div><span class="bug-file">App.jsx</span> <span class="bug-line">Lines 668-740</span></div>
+        <div class="bug-desc">The <code>engineRun</code> function reads from <code>automationDataRef.current</code> but also references <code>user?.id</code> from its outer closure. If the user changes (branch switch), the closure holds a stale reference while the ref has fresh data — causing mixed-state bugs.</div>
+        <div class="bug-fix">Read <code>currentUser</code> from the ref too: <code>const { currentUser: user } = automationDataRef.current;</code></div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-high">H2</span> Missing useEffect deps for <code>taskLimit</code> / <code>invoiceLimit</code></div>
+        <div><span class="bug-file">App.jsx</span> <span class="bug-line">Line 652</span></div>
+        <div class="bug-desc">The main Firestore listener useEffect depends on <code>[currentAdminId, currentUser?.id, activeBranchId, activeBranchAdminId, allAdminIds.length]</code> but <strong>not</strong> <code>taskLimit</code> or <code>invoiceLimit</code>. When the user loads more tasks/invoices, the listeners don't re-subscribe.</div>
+        <div class="bug-fix">Add <code>taskLimit</code> and <code>invoiceLimit</code> to the dependency array.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-high">H3</span> Firestore batch commit has no try/catch</div>
+        <div><span class="bug-file">App.jsx</span> <span class="bug-line">Line 876</span></div>
+        <div class="bug-desc"><code>if (taskFound) await batch.commit();</code> — If the batch write fails, the error propagates unhandled. No user feedback, no recovery.</div>
+        <div class="bug-fix">Wrap in try/catch with user alert on failure.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-high">H4</span> <code>notifyUser</code> silently returns when <code>currentAdminId</code> is null</div>
+        <div><span class="bug-file">App.jsx</span> <span class="bug-line">Line 1647</span></div>
+        <div class="bug-desc"><code>if (!currentAdminId || !targetUserId) return;</code> — During owner god-mode (no branch selected), <code>currentAdminId</code> is null. ALL notifications are silently dropped — task assignments, leave approvals, etc. produce zero notifications.</div>
+        <div class="bug-fix">For owner mode, derive adminId from the target user's branch: <code>const resolvedAdminId = currentAdminId || users.find(u => u.id === targetUserId)?.adminId;</code></div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-high">H5</span> Firestore rules: <code>isSameBranch(settingsId)</code> wrong parameter</div>
+        <div><span class="bug-file">firestore.rules</span> <span class="bug-line">Line 236</span></div>
+        <div class="bug-desc"><code>isSameBranch(settingsId)</code> passes the document ID. But <code>isSameBranch()</code> expects an <code>adminId</code> field value. Settings docs are keyed by admin UID, so it works by coincidence — but only for admin-owned settings, not for employee/team-leader settings.</div>
+        <div class="bug-fix">Use <code>resource.data.adminId</code> instead of <code>settingsId</code>, or ensure all settings docs have the <code>adminId</code> field.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-high">H6</span> <code>getAnalytics()</code> not wrapped in try/catch</div>
+        <div><span class="bug-file">firebase.js</span> <span class="bug-line">Line 22</span></div>
+        <div class="bug-desc"><code>const analytics = getAnalytics(app);</code> can throw in environments where analytics is blocked (ad blockers, privacy browsers, SSR). The app crashes before even rendering. <code>getMessaging()</code> on the same file IS wrapped.</div>
+        <div class="bug-fix">Wrap in try/catch like the messaging block.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-high">H7</span> Inline CSS in <code>safeMarkdown</code> may bypass CSP</div>
+        <div><span class="bug-file">utils/sanitize.js</span> <span class="bug-line">Line 45</span></div>
+        <div class="bug-desc">The backtick-to-<code>&lt;code&gt;</code> replacement injects inline <code>style</code> attributes. If CSP headers disallow <code>unsafe-inline</code>, all formatted code blocks break silently.</div>
+        <div class="bug-fix">Move styles to a CSS class (<code>.safe-code</code>) and reference it via <code>className</code> instead of inline style.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-high">H8</span> <code>allAdminIds</code> Firestore <code>in</code> query can exceed 30 limit</div>
+        <div><span class="bug-file">App.jsx</span> <span class="bug-line">Lines 617-625</span></div>
+        <div class="bug-desc">The audit log query uses <code>where("adminId", "in", allAdminIds)</code> without chunking. If the owner has &gt;30 branches, this Firestore query silently fails. The <code>batchSnap</code> helper exists but isn't used here.</div>
+        <div class="bug-fix">Use <code>batchSnap</code> for the audit log query like other owner-mode queries.</div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ═══════════ MEDIUM ═══════════ -->
+  <div class="phase">
+    <div class="phase-header">
+      <h2>🟡 Medium — Incorrect behavior / edge cases</h2>
+      <span class="phase-badge badge-medium">14 bugs</span>
+    </div>
+    <div class="bug-list">
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-medium">M1</span> <code>currentUser</code> null access in <code>onUpdateTaskStatus</code></div>
+        <div><span class="bug-file">App.jsx</span> <span class="bug-line">Line 1395</span></div>
+        <div class="bug-desc"><code>t.assignedBy !== currentUser.id</code> — No null check on <code>currentUser</code>. If called during logout/transition, crashes.</div>
+        <div class="bug-fix">Add <code>currentUser?.id</code> guard.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-medium">M2</span> Invoice overdue checker uses stale <code>users</code> data</div>
+        <div><span class="bug-file">App.jsx</span> <span class="bug-line">Line 808</span></div>
+        <div class="bug-desc">Effect depends on <code>[invoices, currentAdminId]</code> but reads <code>users</code> inside. Notifications may reference deleted/renamed users.</div>
+        <div class="bug-fix">Add <code>users</code> to the dependency array.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-medium">M3</span> <code>migrateTaskProjectIds</code> not awaited</div>
+        <div><span class="bug-file">App.jsx</span> <span class="bug-line">Line 961</span></div>
+        <div class="bug-desc">Async migration function called without <code>await</code> or <code>.catch()</code>. If it fails, error is silently swallowed.</div>
+        <div class="bug-fix">Add <code>.catch(e => console.error("Migration failed:", e))</code>.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-medium">M4</span> <code>calculateWeeklyAttendance</code> — Invalid Date from null</div>
+        <div><span class="bug-file">App.jsx</span> <span class="bug-line">Line 106</span></div>
+        <div class="bug-desc"><code>new Date(rec.date)</code> when <code>rec.date</code> is null returns <code>Invalid Date</code>, causing NaN propagation in attendance calculations.</div>
+        <div class="bug-fix">Guard: <code>if (!rec.date) continue;</code></div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-medium">M5</span> <code>uniqueProjects</code> Set includes <code>undefined</code></div>
+        <div><span class="bug-file">components/MainApp.jsx</span> <span class="bug-line">Line 116</span> &amp; <span class="bug-file">ChatScreen.jsx</span></div>
+        <div class="bug-desc"><code>tasks.map(t => t.project || projects.find(...)?.title)</code> — When both are undefined, <code>undefined</code> enters the Set and renders as text.</div>
+        <div class="bug-fix">Add <code>.filter(Boolean)</code> after the map.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-medium">M6</span> <code>FinanceHub</code> NaN from invalid number inputs</div>
+        <div><span class="bug-file">components/FinanceHub.jsx</span> <span class="bug-line">Line 90-91</span></div>
+        <div class="bug-desc"><code>Number(item.quantity || 0) * Number(item.unitPrice || 0)</code> — If inputs are non-numeric strings like <code>"abc"</code>, <code>Number("abc")</code> = <code>NaN</code>, producing <code>NaN</code> totals on invoices.</div>
+        <div class="bug-fix">Use <code>parseFloat(item.quantity) || 0</code> pattern.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-medium">M7</span> <code>ProjectCard</code> Set includes <code>undefined</code> assignees</div>
+        <div><span class="bug-file">components/ProjectCard.jsx</span> <span class="bug-line">Line 54</span></div>
+        <div class="bug-desc"><code>new Set(projectTasks.map(t=>t.assignedTo))</code> — Unassigned tasks push <code>undefined</code> into the Set, inflating team-member count by 1.</div>
+        <div class="bug-fix">Add <code>.filter(Boolean)</code> before <code>new Set()</code>.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-medium">M8</span> <code>CalendarScreen</code> may crash on undefined <code>accessibleTasks</code></div>
+        <div><span class="bug-file">components/CalendarScreen.jsx</span> <span class="bug-line">Line 81</span></div>
+        <div class="bug-desc"><code>accessibleTasks.filter(...)</code> — If the prop isn't passed, <code>.filter()</code> throws TypeError.</div>
+        <div class="bug-fix">Default: <code>const { accessibleTasks = [] } = props;</code></div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-medium">M9</span> <code>AttendanceSheet</code> misleading <code>isSunday</code> variable</div>
+        <div><span class="bug-file">components/AttendanceSheet.jsx</span> <span class="bug-line">Line 167</span></div>
+        <div class="bug-desc"><code>const isSunday = isWeekend;</code> — Variable named <code>isSunday</code> actually checks general weekend status. Weekend background highlight only applies to rows named "Sunday" in the UI — incorrect for Saturdays.</div>
+        <div class="bug-fix">Rename to <code>isWeekendDay</code> and apply highlight to all weekend days.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-medium">M10</span> <code>ClientPortal</code> image XSS via data URL</div>
+        <div><span class="bug-file">components/ClientPortal.jsx</span> <span class="bug-line">Line 31-32</span></div>
+        <div class="bug-desc"><code>&lt;img src={brandLogo}&gt;</code> when <code>brandLogo.startsWith("data:image")</code> — No validation that the data URL is actually an image. A crafted string could exploit browser parsers.</div>
+        <div class="bug-fix">Validate with regex: <code>/^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,/</code></div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-medium">M11</span> <code>grossSalary</code> ignores zero performance</div>
+        <div><span class="bug-file">App.jsx</span> <span class="bug-line">Line 2323</span></div>
+        <div class="bug-desc"><code>perf > 0 ? performanceFactor : 1</code> — When performance score is 0, salary multiplier defaults to 1.0 (full pay). Zero-performance employees get the same salary as average performers.</div>
+        <div class="bug-fix">Use <code>performanceFactor</code> unconditionally, or define a minimum multiplier: <code>Math.max(performanceFactor, 0.5)</code>.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-medium">M12</span> <code>accessControl.js</code> redundant <code>branchId</code> in getDataScope</div>
+        <div><span class="bug-file">utils/accessControl.js</span> <span class="bug-line">Line 169</span></div>
+        <div class="bug-desc"><code>return { type: 'branch', adminId: user.id, branchId: user.id }</code> — <code>branchId</code> duplicates <code>adminId</code>. No code uses <code>branchId</code> from this object, creating confusion.</div>
+        <div class="bug-fix">Remove the redundant <code>branchId</code> field.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-medium">M13</span> 4 dead component files with broken syntax</div>
+        <div><span class="bug-file">BarChart.jsx, PieChart.jsx, ClockInOut.jsx, AnnouncementsScreen.jsx</span></div>
+        <div class="bug-desc">These 4 files have incomplete stubs (missing closing parens / empty bodies). The real implementations are inline in App.jsx and these files are never imported — but they clutter the codebase and will break any automated tools that parse all .jsx files.</div>
+        <div class="bug-fix">Delete the stub files or complete them as re-exports of the App.jsx implementations.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-medium">M14</span> <code>ClientsScreen</code> dynamic import without proper error handling</div>
+        <div><span class="bug-file">components/ClientsScreen.jsx</span> <span class="bug-line">Line 40</span></div>
+        <div class="bug-desc"><code>const { collection, query, ... } = await import("firebase/firestore");</code> — Dynamic import inside useEffect. If the import fails (network/bundler issue), all destructured variables are undefined and subsequent calls crash.</div>
+        <div class="bug-fix">Use static imports at the top of the file instead of dynamic import.</div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ═══════════ LOW ═══════════ -->
+  <div class="phase">
+    <div class="phase-header">
+      <h2>🟢 Low — Polish / best practices</h2>
+      <span class="phase-badge badge-low">6 bugs</span>
+    </div>
+    <div class="bug-list">
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-low">L1</span> Division edge case in time tracking ratio</div>
+        <div><span class="bug-file">App.jsx</span> <span class="bug-line">Line 3135</span></div>
+        <div class="bug-desc"><code>totalAllocatedMins / Math.max(totalSpentMins, 1)</code> — When both are 0, ratio is 0/1 = 0. Fine, but should show "N/A" instead of "0x".</div>
+        <div class="bug-fix">Conditional: <code>totalAllocatedMins > 0 ? ratio + "x" : "N/A"</code></div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-low">L2</span> <code>avatarColor</code> hash collision on empty name</div>
+        <div><span class="bug-file">App.jsx</span> <span class="bug-line">Line 946</span></div>
+        <div class="bug-desc"><code>generateColor("")</code> always returns <code>colors[0]</code>. All users with no name get the same avatar color.</div>
+        <div class="bug-fix">Fallback to user ID: <code>generateColor(userData.name || userData.uid)</code></div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-low">L3</span> SW registration has no error handler</div>
+        <div><span class="bug-file">main.jsx</span> <span class="bug-line">Line 12</span></div>
+        <div class="bug-desc"><code>registerSW({ immediate: true })</code> — No error callback. If the service worker fails to register (HTTPS, missing file), it fails silently.</div>
+        <div class="bug-fix">Add <code>onRegisteredSW</code> / <code>onRegisterError</code> callbacks.</div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-low">L4</span> <code>ContentCalendarScreen</code> renders "undefined" clientName</div>
+        <div><span class="bug-file">components/ContentCalendarScreen.jsx</span> <span class="bug-line">Line 84</span></div>
+        <div class="bug-desc"><code>{p.title} ({p.clientName})</code> — When <code>clientName</code> is undefined, dropdown shows "Project (undefined)".</div>
+        <div class="bug-fix">Guard: <code>{p.title}{p.clientName ? ` (${p.clientName})` : ''}</code></div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-low">L5</span> <code>vite.config.js</code> always opens browser</div>
+        <div><span class="bug-file">vite.config.js</span> <span class="bug-line">Line 37</span></div>
+        <div class="bug-desc"><code>server: { open: true }</code> — Breaks headless environments and CI/CD.</div>
+        <div class="bug-fix">Remove or conditionalize: <code>open: !process.env.CI</code></div>
+      </div>
+
+      <div class="bug">
+        <div class="bug-title"><span class="phase-badge badge-low">L6</span> Modal hardcoded colors ignore CSS variables</div>
+        <div><span class="bug-file">components/Modal.jsx</span> <span class="bug-line">Line 6</span></div>
+        <div class="bug-desc"><code>background: isDark ? "#111b21" : "#fff"</code> — Doesn't use the CSS variable theme system (<code>var(--surface)</code>). Theme changes won't affect modals.</div>
+        <div class="bug-fix">Replace with <code>var(--surface)</code> / <code>var(--text)</code> CSS variables.</div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ═══════════ FIX PLAN ═══════════ -->
+  <div class="plan">
+    <h2>🔧 Fix Plan — Implementation Order</h2>
+
+    <div class="plan-phase">
+      <h3><span class="step-num">1</span> Sprint 1 — Critical crashers &amp; data bugs (30 min)</h3>
+      <ul>
+        <li><strong>C1</strong> — Guard notification listener with <code>if (!currentUser?.id) return;</code></li>
+        <li><strong>C2</strong> — Verify the <code>for...of</code> string iteration fix is live</li>
+        <li><strong>C3</strong> — Replace <code>.includes()</code> with <code>===</code> in DashboardScreen</li>
+        <li><strong>C5</strong> — Add <code>(t.status || "pending")</code> guard in ClientPortal</li>
+        <li><strong>H6</strong> — Wrap <code>getAnalytics()</code> in try/catch in firebase.js</li>
+      </ul>
+    </div>
+
+    <div class="plan-phase">
+      <h3><span class="step-num">2</span> Sprint 2 — Firestore &amp; security rules (30 min)</h3>
+      <ul>
+        <li><strong>C4</strong> — Fix <code>data.id</code> → <code>request.auth.uid</code> in firestore.rules</li>
+        <li><strong>H5</strong> — Fix <code>isSameBranch(settingsId)</code> parameter in rules</li>
+        <li><strong>H3</strong> — Add try/catch to batch commit (line 876)</li>
+        <li><strong>H8</strong> — Use <code>batchSnap</code> for audit log query (>30 branches)</li>
+      </ul>
+    </div>
+
+    <div class="plan-phase">
+      <h3><span class="step-num">3</span> Sprint 3 — Silent failures &amp; stale data (20 min)</h3>
+      <ul>
+        <li><strong>H1</strong> — Read <code>currentUser</code> from automationDataRef instead of closure</li>
+        <li><strong>H2</strong> — Add <code>taskLimit</code>, <code>invoiceLimit</code> to useEffect deps</li>
+        <li><strong>H4</strong> — Derive adminId from target user in notifyUser for owner mode</li>
+        <li><strong>M1</strong> — Add null guard on <code>currentUser</code> in onUpdateTaskStatus</li>
+        <li><strong>M2</strong> — Add <code>users</code> to overdue checker deps</li>
+        <li><strong>M3</strong> — Add <code>.catch()</code> to migrateTaskProjectIds call</li>
+      </ul>
+    </div>
+
+    <div class="plan-phase">
+      <h3><span class="step-num">4</span> Sprint 4 — Data integrity guards (20 min)</h3>
+      <ul>
+        <li><strong>M4</strong> — Guard null dates in calculateWeeklyAttendance</li>
+        <li><strong>M5</strong> — Add <code>.filter(Boolean)</code> to uniqueProjects in MainApp &amp; ChatScreen</li>
+        <li><strong>M6</strong> — Use <code>parseFloat() || 0</code> in FinanceHub calculations</li>
+        <li><strong>M7</strong> — Filter undefined from ProjectCard assignee Set</li>
+        <li><strong>M8</strong> — Default <code>accessibleTasks = []</code> in CalendarScreen</li>
+        <li><strong>M10</strong> — Validate data URL format for brand logos</li>
+      </ul>
+    </div>
+
+    <div class="plan-phase">
+      <h3><span class="step-num">5</span> Sprint 5 — Cleanup &amp; polish (15 min)</h3>
+      <ul>
+        <li><strong>M9</strong> — Rename <code>isSunday</code> → <code>isWeekendDay</code> in AttendanceSheet</li>
+        <li><strong>M11</strong> — Fix zero-performance salary multiplier logic</li>
+        <li><strong>M12</strong> — Remove redundant <code>branchId</code> from getDataScope</li>
+        <li><strong>M13</strong> — Delete 4 dead stub component files</li>
+        <li><strong>M14</strong> — Convert dynamic import to static import in ClientsScreen</li>
+        <li><strong>H7</strong> — Move inline style in safeMarkdown to CSS class</li>
+        <li><strong>L1–L6</strong> — All low-severity polish items</li>
+      </ul>
+    </div>
+
+  </div>
+
+  <p style="text-align:center;color:var(--muted);font-size:12px;margin-top:32px">Generated by QMEX Expert Audit Engine — March 2026</p>
+</div>
+</body>
+</html>

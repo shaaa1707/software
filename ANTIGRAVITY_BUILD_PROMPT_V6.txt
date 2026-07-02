@@ -1,0 +1,881 @@
+================================================================================
+QMEX ANTIGRAVITY BUILD PROMPT — V6
+Generated: 2026-03-28
+Scope: Full Hierarchy System + Universal Profile + Interactive Mind Map
+Type: NEW FEATURE BUILD (not a bug fix)
+================================================================================
+
+CONTEXT
+-------
+Stack: React 18.3.1 + Firebase 11 (Firestore/Auth) + Vite 5 + React Router DOM 7
+Project root: ms/ms/
+Contexts: AppContext, DataContext, ActionsContext, NotificationsContext
+Existing roles: owner → admin → team_leader → employee → client
+All paths below are relative to ms/ms/
+
+GOAL
+----
+Build a complete 5-tier hierarchy system where every user (Owner, Admin,
+Team Leader, Employee, Client) has a rich profile page showing an interactive
+mind map of their connections, data, and stats. The Owner sees everyone.
+Admins see their branch. Leaders see their team. All scoped by Firestore fields.
+
+THE 3 CHAIN FIELDS ON EVERY USER DOCUMENT:
+  ownerId      → the top-level owner's UID (same for everyone in one org)
+  adminId      → the branch admin's UID (scopes all Firestore queries)
+  teamLeaderId → the employee's direct team leader UID (employees only)
+
+================================================================================
+BUILD 1 OF 8 — FIX createUser to auto-set ownerId + teamLeaderId
+File: ms/ms/context/ActionsContext.jsx
+================================================================================
+
+LOCATE the createUser function (around line 314):
+  const createUser = useCallback(async (userData) => {
+    const { password, ...safeData } = userData;
+    const userCredential = await createUserWithEmailAndPassword(secondaryAuth, userData.email, password);
+    const id = userCredential.user.uid;
+    const newUser = { ...safeData, id, adminId: currentAdminId, role: userData.role || 'user', createdAt: new Date().toISOString() };
+    await setDoc(doc(db, "users", id), newUser);
+    logAction("Created", "Users", `User "${newUser.name}" initialized`, id);
+    return id;
+  }, [currentAdminId, logAction]);
+
+REPLACE WITH:
+  const createUser = useCallback(async (userData) => {
+    const { password, ...safeData } = userData;
+    const userCredential = await createUserWithEmailAndPassword(secondaryAuth, userData.email, password);
+    const id = userCredential.user.uid;
+
+    // Determine ownerId — always trace back to the top-level owner
+    const resolvedOwnerId =
+      userData.ownerId ||
+      currentUser?.ownerId ||
+      (currentUser?.role === 'owner' ? currentUser.id : null) ||
+      currentAdminId;
+
+    // Determine adminId — for admins being created, they are their own admin
+    const resolvedAdminId =
+      userData.role === 'admin' ? id : (userData.adminId || currentAdminId);
+
+    const newUser = {
+      ...safeData,
+      id,
+      ownerId: resolvedOwnerId,
+      adminId: resolvedAdminId,
+      teamLeaderId: userData.teamLeaderId || null,
+      role: userData.role || 'employee',
+      createdAt: new Date().toISOString(),
+      hiredBy: currentUser?.id || null,
+      hiredByName: currentUser?.name || null,
+    };
+
+    await setDoc(doc(db, "users", id), newUser);
+
+    // If admin is being created by owner, add to owner's branchIds
+    if (userData.role === 'admin' && currentUser?.role === 'owner') {
+      await updateDoc(doc(db, "users", currentUser.id), {
+        branchIds: arrayUnion(id)
+      });
+    }
+
+    logAction("Created", "Users", `${newUser.role} "${newUser.name}" hired`, id);
+    return id;
+  }, [currentUser, currentAdminId, logAction]);
+
+Also add `arrayUnion` to the firebase/firestore import at the top of ActionsContext.jsx
+if not already present.
+
+================================================================================
+BUILD 2 OF 8 — UPDATE accessControl.js — add orgchart + people routes
+File: ms/ms/utils/accessControl.js
+================================================================================
+
+LOCATE the owner routes array (line ~28):
+  routes: [
+    'dashboard','analytics', ... 'branches',
+  ],
+
+ADD 'orgchart' and 'people' and 'profile' to owner routes:
+  routes: [
+    'dashboard','analytics','performance','reports','projects','tasks',
+    'shoots','content-calendar','calendar','workload','resource-calendar',
+    'clients','onboarding','manage_employees','tracker','finance','invoices',
+    'inventory','leave','attendance','timesheet','approvals','automations',
+    'audit-log','report-builder','project-templates','chat','announce','comms',
+    'documents','documentation','users','register','leaders','my_team',
+    'settings','profile','daily_reports','branches',
+    'orgchart', 'people',
+  ],
+
+LOCATE the admin routes array (line ~62):
+ADD 'orgchart' and 'people' to admin routes as well.
+
+LOCATE the team_leader routes array (line ~92):
+ADD 'people' to team_leader routes.
+
+================================================================================
+BUILD 3 OF 8 — CREATE: ms/ms/components/ProfileMindMap.jsx
+New component — interactive radial SVG mind map for any user's profile
+================================================================================
+
+Create file: ms/ms/components/ProfileMindMap.jsx
+
+This is a pure SVG component that renders a radial mind map centered on a user.
+
+FULL COMPONENT:
+---------------
+import React, { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+
+/**
+ * ProfileMindMap — renders a 3-ring radial mind map for any user.
+ *
+ * Props:
+ *   centerUser  — the profile user object { id, name, role, dept, ... }
+ *   ring1       — Array of { id, label, icon, type, color, route } — direct relations
+ *   ring2       — Array of { id, label, icon, type, color, count } — data entities
+ *   ring3       — Array of { label, value, color } — stat nodes (no navigation)
+ *   width       — SVG width (default 700)
+ *   height      — SVG height (default 500)
+ */
+export default function ProfileMindMap({
+  centerUser,
+  ring1 = [],
+  ring2 = [],
+  ring3 = [],
+  width = 700,
+  height = 500,
+}) {
+  const navigate = useNavigate();
+  const [hovered, setHovered] = useState(null);
+  const cx = width / 2;
+  const cy = height / 2;
+
+  const ROLE_COLORS = {
+    owner: '#f59e0b',
+    admin: '#8b5cf6',
+    team_leader: '#3b82f6',
+    employee: '#10b981',
+    client: '#f43f5e',
+    task: '#06b6d4',
+    project: '#a78bfa',
+    invoice: '#fbbf24',
+    stat: '#94a3b8',
+  };
+
+  const centerColor = ROLE_COLORS[centerUser?.role] || '#a78bfa';
+
+  // Position nodes in a ring at radius r, starting from startAngle
+  function positionRing(nodes, r, startAngle = -Math.PI / 2) {
+    if (!nodes.length) return [];
+    return nodes.map((node, i) => {
+      const angle = startAngle + (2 * Math.PI * i) / nodes.length;
+      return {
+        ...node,
+        x: cx + r * Math.cos(angle),
+        y: cy + r * Math.sin(angle),
+        angle,
+      };
+    });
+  }
+
+  const r1Nodes = useMemo(() => positionRing(ring1, 130), [ring1, cx, cy]);
+  const r2Nodes = useMemo(() => positionRing(ring2, 230), [ring2, cx, cy]);
+  const r3Nodes = useMemo(() => positionRing(ring3, 320), [ring3, cx, cy]);
+
+  const roleLabel = {
+    owner: '👑 OWNER', admin: '🏢 ADMIN', team_leader: '🧑‍💼 TEAM LEAD',
+    employee: '👤 EMPLOYEE', client: '🤝 CLIENT',
+  }[centerUser?.role] || '👤 USER';
+
+  return (
+    <div style={{ width: '100%', overflowX: 'auto', borderRadius: 16 }}>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        width="100%"
+        style={{ minWidth: Math.min(width, 340), fontFamily: 'inherit' }}
+      >
+        {/* Background circles (guide rings) */}
+        {[130, 230, 320].map(r => (
+          <circle key={r} cx={cx} cy={cy} r={r}
+            fill="none" stroke="rgba(255,255,255,0.04)" strokeWidth={1} strokeDasharray="4 4" />
+        ))}
+
+        {/* Lines from center to ring1 */}
+        {r1Nodes.map((n, i) => (
+          <line key={`l1-${i}`} x1={cx} y1={cy} x2={n.x} y2={n.y}
+            stroke={n.color || centerColor} strokeWidth={1.5} strokeOpacity={0.3} />
+        ))}
+
+        {/* Lines from ring1 to ring2 (nearest neighbor) */}
+        {r2Nodes.map((n, i) => {
+          const parent = r1Nodes[i % Math.max(r1Nodes.length, 1)];
+          if (!parent) return null;
+          return <line key={`l2-${i}`} x1={parent.x} y1={parent.y} x2={n.x} y2={n.y}
+            stroke={n.color || '#334155'} strokeWidth={1} strokeOpacity={0.2} />;
+        })}
+
+        {/* RING 3 stat nodes */}
+        {r3Nodes.map((n, i) => (
+          <g key={`r3-${i}`}>
+            <circle cx={n.x} cy={n.y} r={26} fill="rgba(148,163,184,0.08)"
+              stroke="rgba(148,163,184,0.25)" strokeWidth={1} />
+            <text x={n.x} y={n.y - 5} textAnchor="middle" fill="#94a3b8"
+              fontSize={9} fontWeight="700">{n.label}</text>
+            <text x={n.x} y={n.y + 9} textAnchor="middle" fill={n.color || '#94a3b8'}
+              fontSize={11} fontWeight="900">{n.value}</text>
+          </g>
+        ))}
+
+        {/* RING 2 entity nodes */}
+        {r2Nodes.map((n, i) => {
+          const isHov = hovered === `r2-${i}`;
+          return (
+            <g key={`r2-${i}`}
+              style={{ cursor: n.route ? 'pointer' : 'default' }}
+              onMouseEnter={() => setHovered(`r2-${i}`)}
+              onMouseLeave={() => setHovered(null)}
+              onClick={() => n.route && navigate(n.route)}
+            >
+              <circle cx={n.x} cy={n.y} r={isHov ? 34 : 30}
+                fill={`rgba(${hexToRgb(n.color || '#a78bfa')},0.12)`}
+                stroke={n.color || '#a78bfa'}
+                strokeWidth={isHov ? 2 : 1}
+                style={{ transition: 'all 0.2s' }} />
+              <text x={n.x} y={n.y - 4} textAnchor="middle"
+                fill={n.color || '#a78bfa'} fontSize={14}>{n.icon}</text>
+              <text x={n.x} y={n.y + 10} textAnchor="middle"
+                fill={n.color || '#a78bfa'} fontSize={9} fontWeight="800">{n.label}</text>
+              {n.count !== undefined && (
+                <text x={n.x} y={n.y + 21} textAnchor="middle"
+                  fill="rgba(255,255,255,0.5)" fontSize={9}>{n.count}</text>
+              )}
+            </g>
+          );
+        })}
+
+        {/* RING 1 relation nodes */}
+        {r1Nodes.map((n, i) => {
+          const isHov = hovered === `r1-${i}`;
+          return (
+            <g key={`r1-${i}`}
+              style={{ cursor: n.route ? 'pointer' : 'default' }}
+              onMouseEnter={() => setHovered(`r1-${i}`)}
+              onMouseLeave={() => setHovered(null)}
+              onClick={() => n.route && navigate(n.route)}
+            >
+              <circle cx={n.x} cy={n.y} r={isHov ? 42 : 38}
+                fill={`rgba(${hexToRgb(n.color || centerColor)},0.15)`}
+                stroke={n.color || centerColor}
+                strokeWidth={isHov ? 2.5 : 1.5}
+                style={{ transition: 'all 0.2s' }} />
+              <text x={n.x} y={n.y - 6} textAnchor="middle" fontSize={18}>{n.icon}</text>
+              <text x={n.x} y={n.y + 10} textAnchor="middle"
+                fill={n.color || centerColor} fontSize={10} fontWeight="800"
+                style={{ maxWidth: 60 }}>{n.label.length > 10 ? n.label.slice(0,10)+'…' : n.label}</text>
+              <text x={n.x} y={n.y + 22} textAnchor="middle"
+                fill="rgba(255,255,255,0.4)" fontSize={8}>{n.type}</text>
+            </g>
+          );
+        })}
+
+        {/* CENTER NODE */}
+        <circle cx={cx} cy={cy} r={52} fill={`rgba(${hexToRgb(centerColor)},0.2)`}
+          stroke={centerColor} strokeWidth={2.5} />
+        <circle cx={cx} cy={cy} r={44} fill={`rgba(${hexToRgb(centerColor)},0.1)`}
+          stroke="none" />
+        <text x={cx} y={cy - 10} textAnchor="middle" fill={centerColor}
+          fontSize={22} fontWeight="900">
+          {centerUser?.avatar || centerUser?.name?.[0] || '?'}
+        </text>
+        <text x={cx} y={cy + 8} textAnchor="middle" fill="rgba(255,255,255,0.9)"
+          fontSize={11} fontWeight="800">
+          {centerUser?.name?.split(' ')[0] || 'User'}
+        </text>
+        <text x={cx} y={cy + 22} textAnchor="middle" fill={centerColor}
+          fontSize={9} fontWeight="900">{roleLabel}</text>
+      </svg>
+    </div>
+  );
+}
+
+// Helper: hex color to "r,g,b" string for rgba()
+function hexToRgb(hex) {
+  if (!hex || !hex.startsWith('#')) return '167,139,250';
+  const r = parseInt(hex.slice(1,3),16);
+  const g = parseInt(hex.slice(3,5),16);
+  const b = parseInt(hex.slice(5,7),16);
+  return `${r},${g},${b}`;
+}
+
+================================================================================
+BUILD 4 OF 8 — CREATE: ms/ms/components/UniversalProfileScreen.jsx
+One screen that renders the correct profile for any role
+================================================================================
+
+Create file: ms/ms/components/UniversalProfileScreen.jsx
+
+This screen loads any user by ID from the URL param, detects their role,
+and renders their full profile + mind map.
+
+FULL COMPONENT:
+---------------
+import React, { useMemo, useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { useApp } from '../context/AppContext';
+import { useData } from '../context/DataContext';
+import { useActions } from '../context/ActionsContext';
+import ProfileMindMap from './ProfileMindMap';
+
+export default function UniversalProfileScreen() {
+  const { userId } = useParams();
+  const navigate = useNavigate();
+  const { currentUser, isDark } = useApp();
+  const { users, tasks, projects, leaves, reports, invoices, attendanceRecords } = useData();
+  const { updateUser } = useActions();
+  const [activeTab, setActiveTab] = useState('mindmap');
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState({});
+
+  // Load the profile user — fallback to currentUser if no param
+  const profileUser = useMemo(() => {
+    if (!userId || userId === 'me') return currentUser;
+    return users.find(u => u.id === userId) || currentUser;
+  }, [userId, users, currentUser]);
+
+  const canEdit = currentUser?.id === profileUser?.id
+    || currentUser?.role === 'owner'
+    || (currentUser?.role === 'admin' && profileUser?.adminId === currentUser?.id);
+
+  // ── BUILD MIND MAP DATA per role ──────────────────────────────────────────
+
+  const mindMapData = useMemo(() => {
+    if (!profileUser) return { ring1: [], ring2: [], ring3: [] };
+    const role = profileUser.role;
+
+    // Helper: task stats
+    const myTasks = tasks.filter(t =>
+      t.assignedTo === profileUser.id || t.assignedBy === profileUser.id || t.createdBy === profileUser.id
+    );
+    const doneTasks = myTasks.filter(t => t.status === 'done').length;
+    const pendingTasks = myTasks.filter(t => t.status === 'pending' || t.status === 'in_progress').length;
+
+    if (role === 'owner') {
+      const admins = users.filter(u => u.role === 'admin');
+      const allEmployees = users.filter(u => u.role === 'employee');
+      const allClients = users.filter(u => u.role === 'client');
+      return {
+        ring1: [
+          ...admins.slice(0,4).map(a => ({ id: a.id, label: a.name, icon: '🏢', type: 'Admin', color: '#8b5cf6', route: `/profile/${a.id}` })),
+          { label: 'Settings', icon: '⚙️', type: 'System', color: '#94a3b8', route: '/settings' },
+        ],
+        ring2: [
+          { label: 'All Projects', icon: '🗓️', type: 'project', color: '#a78bfa', count: projects.length, route: '/projects' },
+          { label: 'All Tasks', icon: '✅', type: 'task', color: '#06b6d4', count: tasks.length, route: '/tasks' },
+          { label: 'Finance', icon: '💰', type: 'finance', color: '#fbbf24', route: '/finance' },
+          { label: 'Org Chart', icon: '🌳', type: 'people', color: '#10b981', route: '/orgchart' },
+        ],
+        ring3: [
+          { label: 'Admins', value: admins.length, color: '#8b5cf6' },
+          { label: 'Employees', value: allEmployees.length, color: '#10b981' },
+          { label: 'Clients', value: allClients.length, color: '#f43f5e' },
+          { label: 'Projects', value: projects.length, color: '#a78bfa' },
+        ],
+      };
+    }
+
+    if (role === 'admin') {
+      const myEmployees = users.filter(u => u.adminId === profileUser.id && ['employee','team_leader'].includes(u.role));
+      const myClients = users.filter(u => u.adminId === profileUser.id && u.role === 'client');
+      const myLeaders = users.filter(u => u.adminId === profileUser.id && u.role === 'team_leader');
+      return {
+        ring1: [
+          ...myLeaders.slice(0,3).map(l => ({ id: l.id, label: l.name, icon: '🧑‍💼', type: 'Leader', color: '#3b82f6', route: `/profile/${l.id}` })),
+          ...myClients.slice(0,2).map(c => ({ id: c.id, label: c.companyName || c.name, icon: '🤝', type: 'Client', color: '#f43f5e', route: `/profile/${c.id}` })),
+        ],
+        ring2: [
+          { label: 'Projects', icon: '🗓️', color: '#a78bfa', count: projects.length, route: '/projects' },
+          { label: 'Tasks', icon: '✅', color: '#06b6d4', count: myTasks.length, route: '/tasks' },
+          { label: 'Leaves', icon: '📅', color: '#f59e0b', count: leaves.filter(l=>l.status==='pending').length, route: '/leave' },
+          { label: 'Invoices', icon: '🧾', color: '#fbbf24', count: invoices.length, route: '/invoices' },
+        ],
+        ring3: [
+          { label: 'Team Size', value: myEmployees.length, color: '#10b981' },
+          { label: 'Clients', value: myClients.length, color: '#f43f5e' },
+          { label: 'Done Tasks', value: doneTasks, color: '#06b6d4' },
+          { label: 'Pending', value: pendingTasks, color: '#f59e0b' },
+        ],
+      };
+    }
+
+    if (role === 'team_leader') {
+      const myTeam = users.filter(u => u.teamLeaderId === profileUser.id);
+      return {
+        ring1: myTeam.slice(0,5).map(e => ({ id: e.id, label: e.name, icon: '👤', type: 'Employee', color: '#10b981', route: `/profile/${e.id}` })),
+        ring2: [
+          { label: 'Team Tasks', icon: '✅', color: '#06b6d4', count: myTasks.length, route: '/tasks' },
+          { label: 'Projects', icon: '🗓️', color: '#a78bfa', count: projects.length, route: '/projects' },
+          { label: 'Workload', icon: '📊', color: '#3b82f6', route: '/workload' },
+          { label: 'Leave Reqs', icon: '📅', color: '#f59e0b', count: leaves.filter(l=>myTeam.some(m=>m.id===l.userId)&&l.status==='pending').length, route: '/leave' },
+        ],
+        ring3: [
+          { label: 'Team Size', value: myTeam.length, color: '#10b981' },
+          { label: 'Done', value: doneTasks, color: '#06b6d4' },
+          { label: 'Pending', value: pendingTasks, color: '#f59e0b' },
+          { label: 'Projects', value: projects.length, color: '#a78bfa' },
+        ],
+      };
+    }
+
+    if (role === 'employee') {
+      const leader = users.find(u => u.id === profileUser.teamLeaderId);
+      const teammates = users.filter(u => u.teamLeaderId === profileUser.teamLeaderId && u.id !== profileUser.id);
+      const myLeaves = leaves.filter(l => l.userId === profileUser.id);
+      const myAttendance = attendanceRecords.filter(a => a.userId === profileUser.id);
+      const presentDays = myAttendance.filter(a => a.status === 'present').length;
+      return {
+        ring1: [
+          leader ? { id: leader.id, label: leader.name, icon: '🧑‍💼', type: 'My Leader', color: '#3b82f6', route: `/profile/${leader.id}` } : null,
+          ...teammates.slice(0,3).map(t => ({ id: t.id, label: t.name, icon: '👥', type: 'Teammate', color: '#10b981', route: `/profile/${t.id}` })),
+        ].filter(Boolean),
+        ring2: [
+          { label: 'My Tasks', icon: '✅', color: '#06b6d4', count: myTasks.length, route: '/tasks' },
+          { label: 'My Projects', icon: '🗓️', color: '#a78bfa', count: projects.filter(p=>p.assignedTo===profileUser.id||p.teamMembers?.some(m=>(m.id||m)===profileUser.id)).length, route: '/projects' },
+          { label: 'Leave', icon: '🌴', color: '#f59e0b', count: myLeaves.length, route: '/leave' },
+          { label: 'Timesheet', icon: '🕐', color: '#94a3b8', route: '/timesheet' },
+        ],
+        ring3: [
+          { label: 'Done Tasks', value: doneTasks, color: '#10b981' },
+          { label: 'Pending', value: pendingTasks, color: '#f59e0b' },
+          { label: 'Present Days', value: presentDays, color: '#06b6d4' },
+          { label: 'Leaves Used', value: myLeaves.filter(l=>l.status==='approved').length, color: '#f43f5e' },
+        ],
+      };
+    }
+
+    if (role === 'client') {
+      const myProjects = projects.filter(p => p.clientId === profileUser.id);
+      const myInvoices = invoices.filter(i => i.clientId === profileUser.id);
+      const paid = myInvoices.filter(i => i.status === 'paid').reduce((s,i)=>s+(i.total||0),0);
+      return {
+        ring1: [
+          ...myProjects.slice(0,3).map(p => ({ id: p.id, label: p.title, icon: '🗓️', type: 'Project', color: '#a78bfa', route: '/projects' })),
+          { label: 'Content Cal', icon: '📅', type: 'Schedule', color: '#3b82f6', route: '/content-calendar' },
+        ],
+        ring2: [
+          { label: 'Invoices', icon: '🧾', color: '#fbbf24', count: myInvoices.length, route: '/invoices' },
+          { label: 'Comms', icon: '💬', color: '#06b6d4', route: '/comms' },
+          { label: 'Portal', icon: '🌐', color: '#10b981' },
+          { label: 'Reports', icon: '📊', color: '#94a3b8', route: '/daily_reports' },
+        ],
+        ring3: [
+          { label: 'Projects', value: myProjects.length, color: '#a78bfa' },
+          { label: 'Invoices', value: myInvoices.length, color: '#fbbf24' },
+          { label: 'Paid', value: `$${(paid/1000).toFixed(0)}k`, color: '#10b981' },
+          { label: 'Pending', value: myInvoices.filter(i=>i.status!=='paid').length, color: '#f43f5e' },
+        ],
+      };
+    }
+
+    return { ring1: [], ring2: [], ring3: [] };
+  }, [profileUser, users, tasks, projects, leaves, invoices, attendanceRecords]);
+
+  // ── STATS for info panel ─────────────────────────────────────────────────
+  const stats = useMemo(() => {
+    if (!profileUser) return [];
+    const role = profileUser.role;
+    const myTasks = tasks.filter(t => t.assignedTo === profileUser.id);
+    if (role === 'owner') return [
+      { label: 'Branches', value: users.filter(u=>u.role==='admin').length, icon: '🏢' },
+      { label: 'Total Staff', value: users.filter(u=>['admin','team_leader','employee'].includes(u.role)).length, icon: '👥' },
+      { label: 'Clients', value: users.filter(u=>u.role==='client').length, icon: '🤝' },
+      { label: 'Projects', value: projects.length, icon: '🗓️' },
+    ];
+    if (role === 'admin') return [
+      { label: 'Team Size', value: users.filter(u=>u.adminId===profileUser.id&&u.role==='employee').length, icon: '👥' },
+      { label: 'Active Projects', value: projects.filter(p=>p.status!=='completed').length, icon: '🗓️' },
+      { label: 'Clients', value: users.filter(u=>u.adminId===profileUser.id&&u.role==='client').length, icon: '🤝' },
+      { label: 'Open Leaves', value: leaves.filter(l=>l.status==='pending').length, icon: '📅' },
+    ];
+    if (role === 'team_leader') return [
+      { label: 'Team Members', value: users.filter(u=>u.teamLeaderId===profileUser.id).length, icon: '👥' },
+      { label: 'Tasks Assigned', value: tasks.filter(t=>t.assignedBy===profileUser.id).length, icon: '✅' },
+      { label: 'Done Tasks', value: tasks.filter(t=>t.assignedBy===profileUser.id&&t.status==='done').length, icon: '🎉' },
+      { label: 'Projects', value: projects.length, icon: '🗓️' },
+    ];
+    if (role === 'employee') return [
+      { label: 'My Tasks', value: myTasks.length, icon: '✅' },
+      { label: 'Done', value: myTasks.filter(t=>t.status==='done').length, icon: '🎉' },
+      { label: 'Sick Leave', value: profileUser.leaveBalance?.sick ?? '–', icon: '🤒' },
+      { label: 'Annual Leave', value: profileUser.leaveBalance?.annual ?? '–', icon: '🌴' },
+    ];
+    if (role === 'client') return [
+      { label: 'Projects', value: projects.filter(p=>p.clientId===profileUser.id).length, icon: '🗓️' },
+      { label: 'Invoices', value: invoices.filter(i=>i.clientId===profileUser.id).length, icon: '🧾' },
+      { label: 'Paid', value: invoices.filter(i=>i.clientId===profileUser.id&&i.status==='paid').length, icon: '✅' },
+      { label: 'Overdue', value: invoices.filter(i=>i.clientId===profileUser.id&&i.status==='overdue').length, icon: '⚠️' },
+    ];
+    return [];
+  }, [profileUser, users, tasks, projects, leaves, invoices]);
+
+  const ROLE_COLORS = { owner:'#f59e0b', admin:'#8b5cf6', team_leader:'#3b82f6', employee:'#10b981', client:'#f43f5e' };
+  const roleColor = ROLE_COLORS[profileUser?.role] || '#a78bfa';
+  const TABS = ['mindmap', 'info', 'activity'];
+
+  if (!profileUser) return <div style={{ padding: 40, color: 'var(--text-muted)' }}>Loading profile…</div>;
+
+  return (
+    <div style={{ padding: '24px', maxWidth: 1000, margin: '0 auto' }} className="fade-in">
+
+      {/* Header */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 20, marginBottom: 28, background: 'var(--surface)', borderRadius: 20, padding: 24, border: '1px solid var(--border)' }}>
+        <div style={{ width: 72, height: 72, borderRadius: '50%', background: `rgba(${roleColor.slice(1).match(/../g).map(h=>parseInt(h,16)).join(',')},0.2)`, border: `2px solid ${roleColor}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 28, fontWeight: 900, color: roleColor, flexShrink: 0 }}>
+          {profileUser.avatar || profileUser.name?.[0] || '?'}
+        </div>
+        <div style={{ flex: 1 }}>
+          <div style={{ fontSize: 22, fontWeight: 900 }}>{profileUser.name || profileUser.companyName}</div>
+          <div style={{ fontSize: 13, color: roleColor, fontWeight: 800, marginTop: 2 }}>
+            {profileUser.empId && `${profileUser.empId} · `}
+            {(profileUser.dept || '').toUpperCase() || ''}
+            {profileUser.dept ? ' · ' : ''}
+            {profileUser.role?.replace('_',' ').toUpperCase()}
+          </div>
+          {profileUser.email && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>{profileUser.email}</div>}
+          {/* Hierarchy breadcrumb */}
+          <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+            {profileUser.ownerId && <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 6, background: 'rgba(245,158,11,0.1)', color: '#f59e0b', fontWeight: 700 }}>
+              👑 {users.find(u=>u.id===profileUser.ownerId)?.name || 'Owner'}
+            </span>}
+            {profileUser.adminId && profileUser.adminId !== profileUser.id && <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 6, background: 'rgba(139,92,246,0.1)', color: '#8b5cf6', fontWeight: 700 }}>
+              🏢 {users.find(u=>u.id===profileUser.adminId)?.name || 'Admin'}
+            </span>}
+            {profileUser.teamLeaderId && <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 6, background: 'rgba(59,130,246,0.1)', color: '#3b82f6', fontWeight: 700 }}>
+              🧑‍💼 {users.find(u=>u.id===profileUser.teamLeaderId)?.name || 'Leader'}
+            </span>}
+          </div>
+        </div>
+        {/* Stat pills */}
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          {stats.map((s,i) => (
+            <div key={i} style={{ textAlign: 'center', minWidth: 56 }}>
+              <div style={{ fontSize: 18 }}>{s.icon}</div>
+              <div style={{ fontSize: 18, fontWeight: 900, color: 'var(--text)' }}>{s.value}</div>
+              <div style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 700 }}>{s.label}</div>
+            </div>
+          ))}
+        </div>
+        {canEdit && <button onClick={() => setEditing(!editing)} style={{ padding: '8px 16px', borderRadius: 10, border: '1px solid var(--border)', background: editing ? roleColor : 'transparent', color: editing ? '#fff' : 'var(--text)', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
+          {editing ? '💾 Save' : '✏️ Edit'}
+        </button>}
+      </div>
+
+      {/* Tabs */}
+      <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
+        {TABS.map(t => (
+          <button key={t} onClick={() => setActiveTab(t)} style={{ padding: '8px 20px', borderRadius: 20, border: '1px solid', borderColor: activeTab===t ? roleColor : 'var(--border)', background: activeTab===t ? `rgba(${roleColor.slice(1).match(/../g).map(h=>parseInt(h,16)).join(',')},0.15)` : 'transparent', color: activeTab===t ? roleColor : 'var(--text-muted)', fontWeight: 800, fontSize: 13, cursor: 'pointer', textTransform: 'capitalize' }}>
+            {t === 'mindmap' ? '🗺️ Mind Map' : t === 'info' ? '📋 Info' : '📜 Activity'}
+          </button>
+        ))}
+      </div>
+
+      {/* MIND MAP TAB */}
+      {activeTab === 'mindmap' && (
+        <div style={{ background: 'var(--surface)', borderRadius: 20, border: '1px solid var(--border)', padding: 24 }}>
+          <div style={{ fontSize: 14, color: 'var(--text-muted)', marginBottom: 16 }}>
+            Click any node to navigate. Hover to highlight.
+          </div>
+          <ProfileMindMap
+            centerUser={profileUser}
+            ring1={mindMapData.ring1}
+            ring2={mindMapData.ring2}
+            ring3={mindMapData.ring3}
+          />
+          {/* Legend */}
+          <div style={{ display: 'flex', gap: 16, justifyContent: 'center', marginTop: 16, flexWrap: 'wrap' }}>
+            {[['Ring 1','Direct relations — click to open profile','#a78bfa'],['Ring 2','Data entities — click to open screen','#06b6d4'],['Ring 3','Live stats — read only','#94a3b8']].map(([label,desc,color])=>(
+              <div key={label} style={{ display:'flex', alignItems:'center', gap:6, fontSize:11 }}>
+                <div style={{ width:10, height:10, borderRadius:'50%', border:`2px solid ${color}` }}/>
+                <span style={{ color:'var(--text-muted)' }}><strong style={{color}}>{label}</strong>: {desc}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* INFO TAB */}
+      {activeTab === 'info' && (
+        <div style={{ background: 'var(--surface)', borderRadius: 20, border: '1px solid var(--border)', padding: 24 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+            {[
+              { label: 'Full Name', key: 'name' },
+              { label: 'Email', key: 'email' },
+              { label: 'Department', key: 'dept' },
+              { label: 'Employee ID', key: 'empId' },
+              { label: 'Phone', key: 'phone' },
+              { label: 'Joined', key: 'createdAt', format: v => v ? new Date(v).toLocaleDateString() : '–' },
+            ].map(field => (
+              <div key={field.key}>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, marginBottom: 4 }}>{field.label}</div>
+                {editing && !field.format ? (
+                  <input value={form[field.key] || profileUser[field.key] || ''} onChange={e=>setForm({...form,[field.key]:e.target.value})}
+                    style={{ width:'100%', padding:'8px 12px', borderRadius:8, border:'1px solid var(--border)', background:'var(--bg)', color:'var(--text)', fontSize:14 }} />
+                ) : (
+                  <div style={{ fontSize: 14, fontWeight: 700 }}>
+                    {field.format ? field.format(profileUser[field.key]) : (profileUser[field.key] || '–')}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          {editing && canEdit && (
+            <button onClick={async()=>{await updateUser(profileUser.id,form);setEditing(false);}}
+              style={{ marginTop:16, padding:'10px 24px', borderRadius:10, border:'none', background:roleColor, color:'#fff', fontWeight:800, fontSize:14, cursor:'pointer' }}>
+              Save Changes
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* ACTIVITY TAB */}
+      {activeTab === 'activity' && (
+        <div style={{ background: 'var(--surface)', borderRadius: 20, border: '1px solid var(--border)', padding: 24 }}>
+          <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 16 }}>Recent Activity</div>
+          {tasks.filter(t=>t.assignedTo===profileUser.id||t.createdBy===profileUser.id).slice(0,10).map(t=>(
+            <div key={t.id} style={{ display:'flex', alignItems:'center', gap:12, padding:'10px 0', borderBottom:'1px solid var(--border)' }}>
+              <span style={{ fontSize:18 }}>{t.status==='done'?'✅':t.status==='in_progress'?'🔄':'⏳'}</span>
+              <div>
+                <div style={{ fontSize:13, fontWeight:700 }}>{t.title}</div>
+                <div style={{ fontSize:11, color:'var(--text-muted)' }}>{t.status} · {t.createdAt ? new Date(t.createdAt).toLocaleDateString() : ''}</div>
+              </div>
+            </div>
+          ))}
+          {tasks.filter(t=>t.assignedTo===profileUser.id).length === 0 && (
+            <div style={{ textAlign:'center', padding:40, color:'var(--text-muted)' }}>No activity found</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+================================================================================
+BUILD 5 OF 8 — CREATE: ms/ms/components/OrgChartScreen.jsx
+Interactive org tree — owner sees everything
+================================================================================
+
+Create file: ms/ms/components/OrgChartScreen.jsx
+
+Build a visual org chart screen that shows the full hierarchy as an interactive
+tree. Use SVG or simple flex/CSS tree (no external library needed).
+
+REQUIREMENTS:
+1. Shows Owner at top
+2. Below owner: all Admins (grouped by branch)
+3. Below each Admin: their Team Leaders
+4. Below each Team Leader: their Employees
+5. Clients shown as a separate section "Clients" under each Admin
+6. Click any node → navigate('/profile/' + user.id)
+7. Filter buttons: All / Employees / Leaders / Admins / Clients
+8. Search box at top to filter by name
+9. Export button that opens window.print()
+
+STRUCTURE:
+  import React, { useState, useMemo } from 'react';
+  import { useNavigate } from 'react-router-dom';
+  import { useApp } from '../context/AppContext';
+  import { useData } from '../context/DataContext';
+
+  export default function OrgChartScreen() {
+    const { currentUser } = useApp();
+    const { users } = useData();
+    const navigate = useNavigate();
+    const [search, setSearch] = useState('');
+    const [filter, setFilter] = useState('all');
+
+    // Build tree: Owner → Admins → Leaders → Employees + Clients per branch
+    // Use useMemo to compute tree structure from flat users array
+    // Render as nested flex columns with connecting lines using CSS borders
+    // Each node is a clickable card colored by role
+    // Node card shows: avatar/initial, name, role badge, dept
+    // On click: navigate(`/profile/${user.id}`)
+    // ...
+  }
+
+FULL IMPLEMENTATION: Build the complete component with all features listed above.
+Use a recursive or iterative tree builder. Style with var(--bg), var(--surface),
+var(--border), var(--text) CSS variables. Match the QMEX dark theme.
+
+================================================================================
+BUILD 6 OF 8 — CREATE: ms/ms/components/PeopleDirectoryScreen.jsx
+Searchable card grid of all users in scope
+================================================================================
+
+Create file: ms/ms/components/PeopleDirectoryScreen.jsx
+
+REQUIREMENTS:
+1. Shows all users in scope as cards (role-filtered by current user's scope)
+2. Filter bar: All / Owner / Admin / Team Leader / Employee / Client
+3. Search by name, empId, email, dept
+4. Each card shows: avatar, name, role badge, dept, admin/leader chain
+5. Click card → navigate('/profile/' + user.id)
+6. Sort by: name, role, joined date
+7. Shows total count per role
+
+STRUCTURE:
+  import React, { useState, useMemo } from 'react';
+  import { useNavigate } from 'react-router-dom';
+  import { useApp } from '../context/AppContext';
+  import { useData } from '../context/DataContext';
+
+  const ROLE_COLORS = { owner:'#f59e0b', admin:'#8b5cf6', team_leader:'#3b82f6', employee:'#10b981', client:'#f43f5e' };
+  const ROLE_LABELS = { owner:'👑 Owner', admin:'🏢 Admin', team_leader:'🧑‍💼 Leader', employee:'👤 Employee', client:'🤝 Client' };
+
+  export default function PeopleDirectoryScreen() {
+    // Full implementation with search, filter, sort, card grid
+    // Each card shows hierarchy breadcrumb: Owner > Admin > Leader > Employee
+    // Use useApp and useData contexts (no props needed)
+  }
+
+FULL IMPLEMENTATION: Build the complete component.
+
+================================================================================
+BUILD 7 OF 8 — UPDATE MainApp.jsx: Add new routes + tabs + lazy imports
+File: ms/ms/components/MainApp.jsx
+================================================================================
+
+STEP A — Add lazy imports at the top (with existing lazy imports, around line 23):
+  const OrgChartScreen = React.lazy(() => import('./OrgChartScreen'));
+  const PeopleDirectoryScreen = React.lazy(() => import('./PeopleDirectoryScreen'));
+  const UniversalProfileScreen = React.lazy(() => import('./UniversalProfileScreen'));
+
+STEP B — Add new tabs to ALL_TABS array (around line 172, in the PEOPLE section):
+  { id: "orgchart",  label: "Org Chart",  icon: <FiGitBranch />, section: "PEOPLE" },
+  { id: "people",    label: "People",     icon: <FiUsers />,     section: "PEOPLE" },
+
+STEP C — Add new routes (after the existing /profile route, around line 504):
+  REPLACE:
+    <Route path="/profile" element={<ProtectedRoute routeId="profile"><ProfileScreen /></ProtectedRoute>} />
+
+  WITH:
+    <Route path="/profile" element={<ProtectedRoute routeId="profile"><UniversalProfileScreen /></ProtectedRoute>} />
+    <Route path="/profile/:userId" element={<ProtectedRoute routeId="profile"><UniversalProfileScreen /></ProtectedRoute>} />
+    <Route path="/orgchart" element={<ProtectedRoute routeId="orgchart"><OrgChartScreen /></ProtectedRoute>} />
+    <Route path="/people" element={<ProtectedRoute routeId="people"><PeopleDirectoryScreen /></ProtectedRoute>} />
+
+STEP D — In the sidebar, ensure user avatar/name is clickable to open their profile:
+LOCATE the user info display in the sidebar (look for currentUser.name display).
+Wrap it or add an onClick={() => navigate('/profile')} with cursor:pointer.
+
+================================================================================
+BUILD 8 OF 8 — UPDATE DataContext.jsx: Owner sees ALL users via ownerId query
+File: ms/ms/context/DataContext.jsx
+================================================================================
+
+LOCATE the users listener (around line 105):
+  safeSnap(queryByAdmin("users"), snap => setUsers(...), "users"),
+
+The queryByAdmin function uses `where('adminId', '==', currentAdminId)`.
+For owner role this misses other admins' users since each admin has adminId=self.
+
+REPLACE the users listener with this owner-aware version:
+
+  // Owner sees ALL users in their org via ownerId
+  // All other roles see their branch via adminId (existing behaviour)
+  useEffect(() => {
+    if (!currentAdminId && currentUser?.role !== 'owner') return;
+    let q;
+    if (currentUser?.role === 'owner') {
+      // Owner queries by ownerId to get EVERYONE across all branches
+      q = query(collection(db, 'users'), where('ownerId', '==', currentUser.id));
+    } else if (activeBranchAdminId) {
+      q = query(collection(db, 'users'), where('adminId', '==', activeBranchAdminId));
+    } else {
+      q = query(collection(db, 'users'), where('adminId', '==', currentAdminId));
+    }
+    const unsub = onSnapshot(q, snap => setUsers(snap.docs.map(d => ({ ...d.data(), id: d.id }))));
+    return unsub;
+  }, [currentUser, currentAdminId, activeBranchAdminId]);
+
+Also add the ownerId index to Firestore if prompted — add to firestore.indexes.json:
+  {
+    "collectionGroup": "users",
+    "queryScope": "COLLECTION",
+    "fields": [{ "fieldPath": "ownerId", "order": "ASCENDING" }]
+  }
+
+================================================================================
+VERIFICATION — run after all 8 builds
+================================================================================
+
+CHECK 1 — New files exist:
+  ls ms/ms/components/ProfileMindMap.jsx
+  ls ms/ms/components/UniversalProfileScreen.jsx
+  ls ms/ms/components/OrgChartScreen.jsx
+  ls ms/ms/components/PeopleDirectoryScreen.jsx
+  # All 4 should exist
+
+CHECK 2 — Routes registered in MainApp:
+  grep -n "orgchart\|people\|UniversalProfile\|profile/:userId" ms/ms/components/MainApp.jsx
+  # Should show all 4 new routes
+
+CHECK 3 — createUser sets ownerId:
+  grep -n "ownerId" ms/ms/context/ActionsContext.jsx
+  # Should show ownerId being set in createUser
+
+CHECK 4 — Owner-aware users query:
+  grep -n "ownerId.*owner\|owner.*ownerId" ms/ms/context/DataContext.jsx
+  # Should show the owner ownerId query branch
+
+CHECK 5 — Babel parse all new + modified files:
+  node -e "
+  const {parse}=require('@babel/parser');
+  const fs=require('fs');
+  [
+    'ms/ms/components/ProfileMindMap.jsx',
+    'ms/ms/components/UniversalProfileScreen.jsx',
+    'ms/ms/components/OrgChartScreen.jsx',
+    'ms/ms/components/PeopleDirectoryScreen.jsx',
+    'ms/ms/components/MainApp.jsx',
+    'ms/ms/context/ActionsContext.jsx',
+    'ms/ms/context/DataContext.jsx',
+    'ms/ms/utils/accessControl.js',
+  ].forEach(f=>{
+    try{
+      parse(fs.readFileSync(f,'utf8'),{sourceType:'module',plugins:['jsx']});
+      console.log('OK:',f);
+    }catch(e){console.log('FAIL:',f,e.message.split('\n')[0]);}
+  });"
+  # All 8 should print OK
+
+CHECK 6 — Test the full hire chain manually:
+  1. Login as Owner → go to /manage_employees → hire new Admin
+  2. Check new Admin doc has: ownerId = owner.id, adminId = newAdmin.id
+  3. Login as new Admin → hire Employee → Employee doc should have:
+     ownerId = owner.id, adminId = newAdmin.id, teamLeaderId = chosen leader
+  4. Go to /profile/:employeeId — should show mind map with their leader + tasks
+  5. Go to /orgchart — should show full tree Owner → Admin → Leader → Employee
+  6. Go to /people — should show all users as searchable card grid
+  7. Owner: go to /people — should see ALL users across ALL branches
+
+================================================================================
+SUMMARY — WHAT GETS BUILT
+================================================================================
+
+  BUILD 1  ActionsContext: createUser auto-sets ownerId + teamLeaderId chain
+  BUILD 2  accessControl: add orgchart + people routes to owner/admin/leader
+  BUILD 3  ProfileMindMap.jsx: interactive radial SVG mind map component
+  BUILD 4  UniversalProfileScreen.jsx: one screen, 5 roles, mindmap + info + activity
+  BUILD 5  OrgChartScreen.jsx: full interactive org tree (Owner at top)
+  BUILD 6  PeopleDirectoryScreen.jsx: searchable user directory with role filter
+  BUILD 7  MainApp.jsx: 3 new lazy imports + 4 new routes + 2 new sidebar tabs
+  BUILD 8  DataContext.jsx: owner sees ALL users via ownerId (not just branch)
+
+  RESULT: Every user has a profile with an interactive mind map showing their
+  connections. Owner sees the entire org. Admins see their branch. The full
+  hierarchy chain (ownerId → adminId → teamLeaderId) is enforced on every
+  new user created.
+
+================================================================================
+END OF PROMPT — V6
+================================================================================

@@ -1,0 +1,393 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ═══════════════════════════════════════════════════════════════════
+    // QMEX FIRESTORE SECURITY RULES
+    // 5-Tier Hierarchy: Owner → Admin → Team Leader → Employee → Client
+    // ═══════════════════════════════════════════════════════════════════
+
+    // ─── HELPER FUNCTIONS ────────────────────────────────────────────
+
+    // Get the authenticated user's document carefully to avoid null errors
+    function getUserData() {
+      let userDoc = get(/databases/$(database)/documents/users/$(request.auth.uid));
+      return userDoc != null ? userDoc.data : {};
+    }
+
+    // Check if current user is the system owner
+    function isOwner() {
+      return getUserData().role == 'owner';
+    }
+
+    // Check if current user is the Super Admin
+    function isSuperAdmin() {
+      return request.auth != null && request.auth.token.email == 'vishnurioqmex@gmail.com';
+    }
+
+    // Check if current user is an admin
+    function isAdmin() {
+      return getUserData().role == 'admin';
+    }
+
+    // Check if current user is owner OR admin
+    function isAdminOrOwner() {
+      let data = getUserData();
+      return data.role == 'owner' || data.role == 'admin';
+    }
+
+    // Check if user belongs to the same branch (same adminId)
+    function isSameBranch(resourceAdminId) {
+      let data = getUserData();
+      return data.role == 'owner'
+        || (data.role == 'admin' && request.auth.uid == resourceAdminId)
+        || data.adminId == resourceAdminId;
+    }
+
+    // Check if user is authenticated
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // ─── USERS COLLECTION ────────────────────────────────────────────
+    match /users/{userId} {
+      // Anyone authenticated can read users in their branch
+      allow read: if isSignedIn() && (
+        request.auth.uid == userId
+        || isOwner()
+        || isSameBranch(resource.data.adminId)
+      );
+
+      // SuperAdmin can create any user
+      // Admin can create non-admin users in their branch
+      allow create: if isSignedIn() && (
+        isSuperAdmin()
+        || isOwner()
+        || (isAdmin() && request.resource.data.role != 'owner' && request.resource.data.role != 'admin')
+        || (request.auth.uid == userId && request.resource.data.role == 'owner' && request.resource.data.status == 'pending')
+      );
+
+      // Owner can update any user; Admin can update users in their branch; Users can update own safe fields
+      allow update: if isSignedIn() && (
+        request.auth.uid == userId
+            && !request.resource.data.diff(resource.data).affectedKeys()
+                .hasAny(['role', 'adminId', 'ownerId', 'salary'])
+        || isOwner()
+        || (isAdmin() && resource.data.adminId == request.auth.uid)
+      );
+
+      // Only owner and admin can delete users
+      allow delete: if isSignedIn() && (isAdminOrOwner() || isSuperAdmin());
+    }
+
+    // ─── OWNER REQUESTS COLLECTION ───────────────────────────────────
+    match /ownerRequests/{requestId} {
+      allow read, write: if true;
+    }
+
+    // ─── BRANCHES COLLECTION ─────────────────────────────────────────
+    match /branches/{branchId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isSignedIn() && isOwner();
+    }
+
+    // ─── BRANCH-SCOPED DATA COLLECTIONS ──────────────────────────────
+    // Tasks, Projects, Reports, Invoices, Finance, Leaves, etc.
+    // All use adminId as the partition key
+
+    function canAccessBranchData() {
+      let data = getUserData();
+      return data.role == 'owner'
+        || (data.role == 'admin' && resource.data.adminId == request.auth.uid)
+        || data.adminId == resource.data.adminId;
+    }
+
+    function canCreateBranchData() {
+      let data = getUserData();
+      return data.role == 'owner'
+        || (data.role == 'admin' && request.resource.data.adminId == request.auth.uid)
+        || data.adminId == request.resource.data.adminId;
+    }
+
+    // ─── TASKS ───────────────────────────────────────────────────────
+    match /tasks/{taskId} {
+      allow read: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+      );
+      allow create: if isSignedIn() && (
+        isOwner()
+        || isAdmin()
+        || getUserData().teamRole == 'team_leader'
+      );
+      allow update: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+      );
+      allow delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── PROJECTS ────────────────────────────────────────────────────
+    match /projects/{projectId} {
+      allow read: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+      );
+      allow create: if isSignedIn() && isAdminOrOwner();
+      allow update: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+      );
+      allow delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── REPORTS ─────────────────────────────────────────────────────
+    match /reports/{reportId} {
+      allow read: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+        || resource.data.userId == request.auth.uid
+      );
+      allow create: if isSignedIn() && (
+        isOwner()
+        || request.resource.data.adminId == getUserData().adminId
+        || request.resource.data.userId == request.auth.uid
+      );
+      allow update: if isSignedIn() && (
+        isAdminOrOwner()
+        || resource.data.userId == request.auth.uid
+      );
+      allow delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── INVOICES ────────────────────────────────────────────────────
+    match /invoices/{invoiceId} {
+      allow read: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+        || resource.data.clientId == request.auth.uid
+      );
+      allow create, update: if isSignedIn() && isAdminOrOwner();
+      allow delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── FINANCE ─────────────────────────────────────────────────────
+    match /finance/{financeId} {
+      allow read: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+      );
+      allow create, update: if isSignedIn() && isAdminOrOwner();
+      allow delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── LEAVES ──────────────────────────────────────────────────────
+    match /leaves/{leaveId} {
+      allow read: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+        || resource.data.userId == request.auth.uid
+      );
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && (
+        isAdminOrOwner()
+        || getUserData().teamRole == 'team_leader'
+        || resource.data.userId == request.auth.uid
+      );
+      allow delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── ATTENDANCE ──────────────────────────────────────────────────
+    match /attendance/{attendanceId} {
+      allow read: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+        || resource.data.userId == request.auth.uid
+      );
+      allow create: if isSignedIn() && (
+        isAdminOrOwner()
+        || (request.resource.data.userId == request.auth.uid
+            && request.resource.data.adminId == getUserData().adminId)
+      );
+      allow update: if isSignedIn() && (
+        isAdminOrOwner()
+        || isSameBranch(resource.data.adminId)
+      );
+      allow delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── TIME LOGS ───────────────────────────────────────────────────
+    match /timelogs/{logId} {
+      allow read: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+        || resource.data.userId == request.auth.uid
+      );
+      allow create, update: if isSignedIn() && (
+        request.resource.data.userId == request.auth.uid
+        || isAdminOrOwner()
+      );
+      allow delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── MESSAGES / CHAT ─────────────────────────────────────────────
+    match /messages/{messageId} {
+      allow read: if isSignedIn() && (
+        isOwner()
+        || resource.data.from == request.auth.uid
+        || resource.data.to == request.auth.uid
+        || isSameBranch(resource.data.adminId)
+      );
+      allow create: if isSignedIn() && (
+        request.resource.data.from == request.auth.uid
+        && isSameBranch(request.resource.data.adminId)
+      );
+      allow update: if isSignedIn() && (
+        resource.data.to == request.auth.uid
+        || isAdminOrOwner()
+      );
+      allow delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── NOTIFICATIONS ───────────────────────────────────────────────
+    match /notifications/{notifId} {
+      allow read, update: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && (
+        isOwner()
+        || isAdminOrOwner()
+        || request.resource.data.adminId == getUserData().adminId
+      );
+      allow delete: if isSignedIn() && (
+        resource.data.userId == request.auth.uid
+        || isAdminOrOwner()
+      );
+    }
+
+    // ─── SETTINGS (per-admin) ────────────────────────────────────────
+    match /settings/{settingsId} {
+      allow read: if isSignedIn() && (
+        isOwner()
+        || settingsId == request.auth.uid
+        || isSameBranch(resource.data.adminId)
+      );
+      allow write: if isSignedIn() && (
+        isOwner()
+        || settingsId == request.auth.uid
+      );
+    }
+
+    // ─── AUDIT LOG ───────────────────────────────────────────────────
+    match /auditLog/{logId} {
+      allow read: if isSignedIn() && isAdminOrOwner();
+      allow create: if isSignedIn() && (
+        request.resource.data.adminId == getUserData().adminId
+        || isOwner()
+      );
+      allow update, delete: if false; // Audit logs are immutable
+    }
+
+    // ─── TRACKER (session tracking) ──────────────────────────────────
+    match /tracker/{adminId}/sessions/{sessionId} {
+      allow read: if isSignedIn() && (
+        isOwner()
+        || request.auth.uid == adminId
+        || request.auth.uid == sessionId
+      );
+      allow write: if isSignedIn() && (
+        isOwner()
+        || request.auth.uid == adminId
+        || request.auth.uid == sessionId
+      );
+    }
+
+    // ─── SHOOTS ──────────────────────────────────────────────────────
+    match /shoots/{shootId} {
+      allow read: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+      );
+      allow create, update: if isSignedIn() && isAdminOrOwner();
+      allow delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── CONTENT CALENDAR ────────────────────────────────────────────
+    match /contentCalendar/{contentId} {
+      allow read: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+      );
+      allow create, update: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+      );
+      allow delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── INVENTORY ───────────────────────────────────────────────────
+    match /inventory/{itemId} {
+      allow read: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+      );
+      allow create, update: if isSignedIn() && isAdminOrOwner();
+      allow delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── CLIENTS ─────────────────────────────────────────────────────
+    match /clients/{clientId} {
+      allow read: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+        || request.auth.uid == clientId
+      );
+      allow create, update: if isSignedIn() && isAdminOrOwner();
+      allow delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── TASK TEMPLATES ──────────────────────────────────────────────
+    match /taskTemplates/{templateId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── PROJECT TEMPLATES ───────────────────────────────────────────
+    match /projectTemplates/{templateId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── CALENDAR CONFIG ─────────────────────────────────────────────
+    match /calendarConfig/{configId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── AUTOMATIONS ─────────────────────────────────────────────────
+    match /automations/{autoId} {
+      allow read: if isSignedIn() && isAdminOrOwner();
+      allow create, update, delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── DOCUMENTS ───────────────────────────────────────────────────
+    match /documents/{docId} {
+      allow read: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+      );
+      allow create: if isSignedIn() && (
+        isOwner()
+        || request.resource.data.adminId == getUserData().adminId
+      );
+      allow update: if isSignedIn() && (
+        isOwner()
+        || isSameBranch(resource.data.adminId)
+      );
+      allow delete: if isSignedIn() && isAdminOrOwner();
+    }
+
+    // ─── CATCH-ALL: deny everything else ─────────────────────────────
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "QMEX Dev Server",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd 'ms/ms' && npm run dev"],
+      "port": 5173
+    },
+    {
+      "name": "QMEX Preview Server",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd 'ms/ms' && npm run preview"],
+      "port": 4173
+    },
+    {
+      "name": "QMEX Mind Map",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["-e", "const h=require('http'),fs=require('fs'),p=require('path'),d='/Users/yadhuvishnu/Downloads/Google Antigravity/software qmex/ms/ms/dist';h.createServer((q,r)=>{const f=p.join(d,q.url==='/'?'mindmap.html':q.url);fs.readFile(f,(e,b)=>{if(e){r.writeHead(404);r.end('Not found')}else{const m={'html':'text/html','js':'application/javascript','css':'text/css','png':'image/png'};r.writeHead(200,{'Content-Type':m[f.split('.').pop()]||'text/plain'});r.end(b)}})}).listen(7777,()=>console.log('Mind Map server on http://localhost:7777/mindmap.html'))"],
+      "port": 7777
+    }
+  ]
+}

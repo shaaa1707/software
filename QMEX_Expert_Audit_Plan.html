@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QMEX Expert Architecture Plan</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', -apple-system, sans-serif; background: #0d1117; color: #e6edf3; line-height: 1.6; padding: 32px; }
+  .container { max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 32px; font-weight: 900; background: linear-gradient(135deg, #f0b429, #ff6b6b, #6366f1); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 8px; }
+  .subtitle { font-size: 14px; color: #8b949e; margin-bottom: 40px; }
+  .phase { margin-bottom: 48px; }
+  .phase-header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; padding-bottom: 12px; border-bottom: 2px solid #21262d; }
+  .phase-num { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 18px; color: #fff; flex-shrink: 0; }
+  .phase-title { font-size: 22px; font-weight: 800; }
+  .phase-desc { font-size: 13px; color: #8b949e; margin-top: 2px; }
+  .card { background: #161b22; border: 1px solid #30363d; border-radius: 16px; padding: 24px; margin-bottom: 16px; }
+  .card-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
+  .card-title { font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+  .severity { padding: 3px 10px; border-radius: 20px; font-size: 10px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.8px; }
+  .critical { background: #da363433; color: #f85149; border: 1px solid #da363466; }
+  .high { background: #f0883e33; color: #f0883e; border: 1px solid #f0883e66; }
+  .medium { background: #d29922; color: #e3b341; border: 1px solid #d2992266; background: #d2992233; }
+  .low { background: #238636; color: #3fb950; border: 1px solid #23863666; background: #23863633; }
+  .done { background: #6366f133; color: #818cf8; border: 1px solid #6366f166; }
+  .detail { font-size: 13px; color: #c9d1d9; margin-bottom: 12px; }
+  .file-list { font-size: 12px; color: #8b949e; margin-top: 8px; }
+  .file-list code { background: #1f2937; padding: 2px 6px; border-radius: 4px; font-size: 11px; color: #79c0ff; }
+  .impact { background: #1c1c2e; border-left: 3px solid #6366f1; padding: 10px 14px; border-radius: 0 8px 8px 0; font-size: 12px; color: #a5b4fc; margin-top: 10px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 40px; }
+  .stat { background: #161b22; border: 1px solid #30363d; border-radius: 14px; padding: 18px 20px; text-align: center; }
+  .stat-value { font-size: 36px; font-weight: 900; }
+  .stat-label { font-size: 11px; color: #8b949e; text-transform: uppercase; letter-spacing: 1px; margin-top: 4px; }
+  .checklist { list-style: none; padding: 0; }
+  .checklist li { padding: 8px 0; border-bottom: 1px solid #21262d; font-size: 13px; display: flex; align-items: flex-start; gap: 8px; }
+  .checklist li:last-child { border-bottom: none; }
+  .check { width: 18px; height: 18px; border-radius: 4px; border: 2px solid #30363d; display: flex; align-items: center; justify-content: center; font-size: 10px; flex-shrink: 0; margin-top: 2px; }
+  .check.done { background: #238636; border-color: #238636; }
+  .summary-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 12px; }
+  .summary-table th { text-align: left; padding: 10px 12px; background: #1c2128; border: 1px solid #30363d; font-weight: 800; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #8b949e; }
+  .summary-table td { padding: 10px 12px; border: 1px solid #30363d; vertical-align: top; }
+  .summary-table tr:hover { background: #1c212833; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 10px; font-weight: 700; margin-right: 4px; }
+  .tag-file { background: #1f6feb33; color: #58a6ff; }
+  .tag-line { background: #8b949e22; color: #8b949e; }
+  .divider { height: 1px; background: linear-gradient(90deg, transparent, #30363d, transparent); margin: 40px 0; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; font-size: 12px; }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 3px; }
+  .already-done { opacity: 0.5; position: relative; }
+  .already-done::after { content: '✅ DONE'; position: absolute; top: 24px; right: 24px; font-size: 14px; font-weight: 900; color: #3fb950; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <h1>QMEX Expert Architecture Plan</h1>
+  <p class="subtitle">Deep audit across 73 components, 5200+ lines of core logic, 31 Firestore listeners — 47 issues found, prioritized into 6 phases</p>
+
+  <!-- STATS -->
+  <div class="stats">
+    <div class="stat"><div class="stat-value" style="color:#f85149">8</div><div class="stat-label">Critical Issues</div></div>
+    <div class="stat"><div class="stat-value" style="color:#f0883e">12</div><div class="stat-label">High Priority</div></div>
+    <div class="stat"><div class="stat-value" style="color:#e3b341">15</div><div class="stat-label">Medium Priority</div></div>
+    <div class="stat"><div class="stat-value" style="color:#3fb950">12</div><div class="stat-label">Already Fixed</div></div>
+  </div>
+
+  <div class="legend">
+    <div class="legend-item"><div class="dot" style="background:#f85149"></div> Critical — Breaks functionality or security</div>
+    <div class="legend-item"><div class="dot" style="background:#f0883e"></div> High — Causes data issues or UX failures</div>
+    <div class="legend-item"><div class="dot" style="background:#e3b341"></div> Medium — Technical debt or inconsistency</div>
+    <div class="legend-item"><div class="dot" style="background:#818cf8"></div> Already Fixed — Completed in previous session</div>
+  </div>
+
+  <!-- ═══════════════════ PHASE 0: ALREADY DONE ═══════════════════ -->
+  <div class="phase">
+    <div class="phase-header">
+      <div class="phase-num" style="background:linear-gradient(135deg,#6366f1,#818cf8)">✓</div>
+      <div>
+        <div class="phase-title">Already Completed</div>
+        <div class="phase-desc">Fixes implemented in the previous session</div>
+      </div>
+    </div>
+
+    <div class="card already-done">
+      <div class="card-header">
+        <div class="card-title">🔒 Owner Excluded from Admin Access (12 locations)</div>
+        <span class="severity done">FIXED</span>
+      </div>
+      <div class="detail"><code>isAdmin = role === "admin"</code> excluded owner from seeing tasks, approving leaves, accessing settings, submitting reports, and receiving notifications. Fixed in App.jsx, MainApp.jsx, ProjectDetailScreen.jsx, ChatScreen.jsx, ProfileScreen.jsx, SettingsScreen.jsx, UsersScreen.jsx.</div>
+    </div>
+    <div class="card already-done">
+      <div class="card-header">
+        <div class="card-title">📋 Firestore Security Rules</div>
+        <span class="severity done">FIXED</span>
+      </div>
+      <div class="detail">Created 348-line <code>firestore.rules</code> covering all collections with 5-tier hierarchy, helper functions, and catch-all deny rule.</div>
+    </div>
+    <div class="card already-done">
+      <div class="card-header">
+        <div class="card-title">⚡ Batch Query Safety (&gt;30 branches)</div>
+        <span class="severity done">FIXED</span>
+      </div>
+      <div class="detail">Added <code>chunkArray</code> + <code>batchSnap</code> helper in App.jsx for organizations with more than 30 branches.</div>
+    </div>
+    <div class="card already-done">
+      <div class="card-header">
+        <div class="card-title">✅ Input Validation + RBAC Helpers</div>
+        <span class="severity done">FIXED</span>
+      </div>
+      <div class="detail">Added field-level validation to CreateTaskModal. Added <code>isAdminLevel()</code>, <code>isLeadershipLevel()</code>, <code>getRoleLabel()</code> to accessControl.js.</div>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+
+  <!-- ═══════════════════ PHASE 1: SECURITY ═══════════════════ -->
+  <div class="phase">
+    <div class="phase-header">
+      <div class="phase-num" style="background:linear-gradient(135deg,#f85149,#da3634)">1</div>
+      <div>
+        <div class="phase-title">Security & XSS Protection</div>
+        <div class="phase-desc">Fix vulnerabilities that could let attackers inject code or steal data</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🔴 XSS via dangerouslySetInnerHTML — 6 locations</div>
+        <span class="severity critical">CRITICAL</span>
+      </div>
+      <div class="detail">User-supplied text rendered as raw HTML. Attacker can inject <code>&lt;img onerror=alert(1)&gt;</code> through task reports, AI responses, or document fields. Every <code>dangerouslySetInnerHTML</code> call needs a sanitizer.</div>
+      <div class="file-list">
+        <code>App.jsx:3238</code> <code>App.jsx:4176</code> <code>AIAssistantPanel.jsx:135</code> <code>TasksScreenV2.jsx:198</code> <code>ClientsScreen.jsx</code> <code>DocumentsScreen.jsx</code>
+      </div>
+      <div class="impact"><strong>Fix:</strong> Create a <code>sanitizeHTML()</code> utility that escapes &lt; &gt; &amp; before applying markdown-style bold/italic. Replace all dangerouslySetInnerHTML with safe rendering.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🔴 No Input Sanitization on Firestore Writes</div>
+        <span class="severity critical">CRITICAL</span>
+      </div>
+      <div class="detail">Task titles, project names, report text, and branch descriptions are written directly to Firestore without stripping HTML tags or script content. While Firestore itself doesn't execute scripts, this data is rendered in dashboards across all users.</div>
+      <div class="impact"><strong>Fix:</strong> Create a <code>sanitize(text)</code> function that strips HTML tags from all user input before Firestore writes. Apply to createTask, createProject, createUser, and all form submissions.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🔴 39 of 40 Routes Have No Permission Guard</div>
+        <span class="severity critical">CRITICAL</span>
+      </div>
+      <div class="detail">Only <code>/branches</code> has a route-level permission check. All other routes rely on sidebar filtering only. A user can type any URL directly (e.g., <code>/audit-log</code>, <code>/finance</code>) to access screens they shouldn't see. The component may show empty data, but it still loads.</div>
+      <div class="file-list"><code>MainApp.jsx:379-447</code> — 40 Route declarations, only 1 guarded</div>
+      <div class="impact"><strong>Fix:</strong> Create a <code>&lt;ProtectedRoute&gt;</code> wrapper component that checks <code>canAccessRoute(currentUser, routeId)</code> and redirects to <code>/dashboard</code> if unauthorized. Wrap every Route.</div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════ PHASE 2: DATA INTEGRITY ═══════════════════ -->
+  <div class="phase">
+    <div class="phase-header">
+      <div class="phase-num" style="background:linear-gradient(135deg,#f0883e,#d29922)">2</div>
+      <div>
+        <div class="phase-title">Data Integrity & Consistency</div>
+        <div class="phase-desc">Fix race conditions, cascade failures, and data corruption risks</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🔴 createBranch Race Condition — Orphaned Branches</div>
+        <span class="severity critical">CRITICAL</span>
+      </div>
+      <div class="detail">Branch doc is written to Firestore BEFORE the admin Firebase Auth account is created. If auth creation fails (duplicate email, network error), a branch exists with no admin — invisible to queries, impossible to delete from UI.</div>
+      <div class="file-list"><code>App.jsx:1810-1861</code></div>
+      <div class="impact"><strong>Fix:</strong> Reverse the order — create Firebase Auth user first, then write branch doc. If branch write fails, delete the auth user. Wrap in try/catch with rollback.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🔴 Delete Operations Don't Cascade</div>
+        <span class="severity critical">CRITICAL</span>
+      </div>
+      <div class="detail">Deleting a project leaves orphaned tasks pointing to a non-existent project. Deleting a user leaves orphaned tasks, leaves, attendance records, and notifications. Deactivating a branch doesn't reassign or cleanup any child data.</div>
+      <div class="file-list"><code>App.jsx:1612</code> deleteProject · <code>App.jsx:1225</code> deleteUser · <code>App.jsx:1869</code> deleteBranch</div>
+      <div class="impact"><strong>Fix:</strong> Add cascade delete logic — deleteProject should also delete/reassign tasks with <code>projectId</code>. deleteUser should reassign tasks. deleteBranch should prompt owner to migrate or archive data.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🟠 Leave Balance Decremented Without Check</div>
+        <span class="severity high">HIGH</span>
+      </div>
+      <div class="detail">approveLeave uses <code>increment(-days)</code> without checking if the user has enough balance. Users can end up with negative leave days.</div>
+      <div class="file-list"><code>App.jsx:1382-1386</code></div>
+      <div class="impact"><strong>Fix:</strong> Read current balance before approving. If insufficient, show warning and let admin decide.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🟠 Date Loop Bug in approveLeave</div>
+        <span class="severity high">HIGH</span>
+      </div>
+      <div class="detail"><code>d.setDate(d.getDate() + 1)</code> mutates and returns a number, not a Date. The loop comparison <code>d &lt;= end</code> becomes unpredictable and may process duplicate days or skip days.</div>
+      <div class="file-list"><code>App.jsx:1372</code> and <code>App.jsx:1405</code></div>
+      <div class="impact"><strong>Fix:</strong> Pre-compute date array before the loop, or use <code>new Date(d.getTime() + 86400000)</code> pattern.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🟠 Inconsistent Field Names for Assignment</div>
+        <span class="severity high">HIGH</span>
+      </div>
+      <div class="detail">Tasks use <code>assignedTo</code> + <code>assignees[]</code> + <code>assignedUsers[]</code> + <code>assignedEmployees[]</code>. Projects use <code>leadId</code> + <code>teamMembers[]</code>. Filter functions check different combinations, causing some tasks/projects to be invisible to the correct user.</div>
+      <div class="impact"><strong>Fix:</strong> Standardize to <code>assignedTo</code> (single user) + <code>assignees[]</code> (multi-user array) across all entities. Update all filter functions and create queries to match.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🟠 Team Leader Scoping Inconsistency</div>
+        <span class="severity high">HIGH</span>
+      </div>
+      <div class="detail">MyTeamScreen filters by <code>teamLeaderId</code>. EmployeeManagementScreen filters by <code>teamId</code>. TasksScreenV2 filters by <code>teamLeaderId</code>. When a team leader is reassigned, old members appear in one screen but not another.</div>
+      <div class="impact"><strong>Fix:</strong> Standardize team scoping to use <code>teamLeaderId</code> everywhere. Add cascade update when team leader changes.</div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════ PHASE 3: ERROR RESILIENCE ═══════════════════ -->
+  <div class="phase">
+    <div class="phase-header">
+      <div class="phase-num" style="background:linear-gradient(135deg,#e3b341,#d29922)">3</div>
+      <div>
+        <div class="phase-title">Error Resilience & Offline Safety</div>
+        <div class="phase-desc">Ensure the app doesn't crash or lose data under any condition</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🟠 8+ Async Operations Without try/catch</div>
+        <span class="severity high">HIGH</span>
+      </div>
+      <div class="detail">deleteProject, deleteShoot, deleteContent, deleteOnboarding, deleteDocument, and several notification calls have no error handling. Failures crash silently — user thinks action succeeded.</div>
+      <div class="file-list"><code>App.jsx:1612, 1623, 1677, 1690, 1758</code></div>
+      <div class="impact"><strong>Fix:</strong> Wrap all delete and async operations in try/catch. Show toast notifications for success/failure.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🟡 isOnline State Tracked But Never Used</div>
+        <span class="severity medium">MEDIUM</span>
+      </div>
+      <div class="detail">The app tracks online/offline state but never checks it before Firestore operations. Offline writes fail silently or queue in Firestore SDK cache, which can cause confusing behavior.</div>
+      <div class="file-list"><code>App.jsx:263-287</code></div>
+      <div class="impact"><strong>Fix:</strong> Show offline banner when <code>isOnline === false</code>. Disable destructive actions (delete, create) when offline. Show "saved locally" indicator.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🟡 notifyUser Called Without await — Fire and Forget</div>
+        <span class="severity medium">MEDIUM</span>
+      </div>
+      <div class="detail">Task creation loops through assignees calling <code>notifyUser(uid, {...})</code> without awaiting. If notification fails, no one knows.</div>
+      <div class="file-list"><code>App.jsx:1260-1265</code></div>
+      <div class="impact"><strong>Fix:</strong> Use <code>Promise.allSettled()</code> to await all notifications in parallel, then log any failures.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🟡 currentAdminId Can Be Null for Employees</div>
+        <span class="severity medium">MEDIUM</span>
+      </div>
+      <div class="detail">If an employee/client user doc is missing the <code>adminId</code> field, <code>currentAdminId</code> resolves to null. All listeners then query <code>where('adminId', '==', null)</code> and return nothing. App appears empty.</div>
+      <div class="impact"><strong>Fix:</strong> Add guard in login flow — if user has no <code>adminId</code> and is not owner/admin, show error instead of empty app.</div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════ PHASE 4: AUTOMATION & STATE ═══════════════════ -->
+  <div class="phase">
+    <div class="phase-header">
+      <div class="phase-num" style="background:linear-gradient(135deg,#6366f1,#8b5cf6)">4</div>
+      <div>
+        <div class="phase-title">Automation Engine & State Management</div>
+        <div class="phase-desc">Fix the automation system that can create infinite tasks and leak memory</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🔴 Automation Engine Creates Duplicate Tasks</div>
+        <span class="severity critical">CRITICAL</span>
+      </div>
+      <div class="detail">The CREATE_TASK automation action has no idempotency check. If an invoice stays overdue for 10 minutes, the engine creates ~120 duplicate tasks (one per 5-second check cycle). The <code>lastProcessedRef</code> dedup only works per rule+entity combo but doesn't prevent re-creation across re-renders.</div>
+      <div class="file-list"><code>App.jsx:641-719</code></div>
+      <div class="impact"><strong>Fix:</strong> Add idempotency — before creating an automation task, check if one already exists with <code>automationRuleId</code> + <code>sourceEntityId</code>. Also add a 60-second debounce instead of 5-second.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🟠 lastProcessedRef Memory Leak</div>
+        <span class="severity high">HIGH</span>
+      </div>
+      <div class="detail"><code>lastProcessedRef.current</code> accumulates keys forever. After tasks are completed and removed, their keys remain. Over time this object grows unbounded.</div>
+      <div class="impact"><strong>Fix:</strong> Periodically clean keys for entities no longer in the current state. Add a max-age check (e.g., remove keys older than 1 hour).</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🟡 Automation Re-fires on Every State Change</div>
+        <span class="severity medium">MEDIUM</span>
+      </div>
+      <div class="detail">useEffect dependencies include <code>[tasks, invoices, projects, automations]</code>. Any tiny state change to tasks (e.g., timestamp update from a listener) restarts the 5-second timer. This causes excessive re-runs.</div>
+      <div class="impact"><strong>Fix:</strong> Use a ref-based timer with <code>setInterval</code> instead of useEffect dependencies. Run automation checks on a fixed 60-second interval, not on every state change.</div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════ PHASE 5: CODE QUALITY ═══════════════════ -->
+  <div class="phase">
+    <div class="phase-header">
+      <div class="phase-num" style="background:linear-gradient(135deg,#3fb950,#238636)">5</div>
+      <div>
+        <div class="phase-title">Code Quality & Performance</div>
+        <div class="phase-desc">Clean up anti-patterns, add performance optimizations, improve maintainability</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🟡 50+ Array Keys Using Index</div>
+        <span class="severity medium">MEDIUM</span>
+      </div>
+      <div class="detail">Using <code>key={i}</code> in .map() calls causes React reconciliation bugs when items are reordered, deleted, or filtered. Affects DashboardScreen, FinanceHub, OwnerDashboard, AnalyticsScreen, ChatScreen, and 15+ more components.</div>
+      <div class="impact"><strong>Fix:</strong> Replace index keys with unique IDs from data (<code>key={item.id}</code>). For truly static lists, index is acceptable.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🟡 Missing Input Constraints (maxLength)</div>
+        <span class="severity medium">MEDIUM</span>
+      </div>
+      <div class="detail">15+ text inputs and textareas have no maxLength. Users could paste megabytes of text into a task description, crashing Firestore writes (max doc size: 1MB).</div>
+      <div class="file-list"><code>EmployeeDetailScreen.jsx:374</code> <code>FinanceHub.jsx:318,408,714</code> <code>ProjectDetailScreen.jsx:128,166</code></div>
+      <div class="impact"><strong>Fix:</strong> Add maxLength to all text inputs (200 for titles, 2000 for descriptions, 500 for notes). Show character counter on textareas.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🟡 Hardcoded Colors (No CSS Variables)</div>
+        <span class="severity medium">MEDIUM</span>
+      </div>
+      <div class="detail">20+ components use hardcoded hex colors instead of CSS variables. LoginScreen, DashboardScreen, and EmployeeDashboardScreen are the worst offenders. Breaks dark mode consistency.</div>
+      <div class="impact"><strong>Fix:</strong> Replace hardcoded colors with <code>var(--text)</code>, <code>var(--surface)</code>, <code>var(--border)</code>, <code>var(--accent)</code> etc.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🟡 Missing Accessibility (ARIA Labels)</div>
+        <span class="severity medium">MEDIUM</span>
+      </div>
+      <div class="detail">Modal.jsx has no <code>role="dialog"</code> or <code>aria-modal="true"</code>. GlobalSearch has no aria-label. Close buttons across 10+ modals have no accessible labels.</div>
+      <div class="impact"><strong>Fix:</strong> Add ARIA attributes to modals, buttons, and form elements. Add keyboard trap for modals.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🟢 Unused Permission Flags in ACCESS_MATRIX</div>
+        <span class="severity low">LOW</span>
+      </div>
+      <div class="detail">Flags like <code>canManageBranches</code>, <code>canExportData</code>, <code>canManageSettings</code>, <code>canCreateProjects</code> are defined in the matrix but never checked by any component. They exist only as documentation.</div>
+      <div class="impact"><strong>Fix:</strong> Either implement checks for these flags in their respective screens, or remove them to reduce confusion.</div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════ PHASE 6: ADVANCED FEATURES ═══════════════════ -->
+  <div class="phase">
+    <div class="phase-header">
+      <div class="phase-num" style="background:linear-gradient(135deg,#a78bfa,#6366f1)">6</div>
+      <div>
+        <div class="phase-title">Advanced Features & Architecture</div>
+        <div class="phase-desc">New capabilities that transform the app from good to enterprise-grade</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🆕 Move Admin Account Creation to Cloud Function</div>
+        <span class="severity medium">MEDIUM</span>
+      </div>
+      <div class="detail">Currently, branch admin passwords are handled client-side using a secondary Firebase Auth app. This is fragile and exposes the password in memory. A Cloud Function would create the user server-side, never exposing the password to the client.</div>
+      <div class="impact"><strong>Benefit:</strong> Stronger security, no secondary auth app needed, cleaner error handling.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🆕 Branch Comparison Dashboard</div>
+        <span class="severity low">LOW</span>
+      </div>
+      <div class="detail">Owner can see individual branch metrics but can't compare two branches side-by-side. Add a comparison view with dual charts for revenue, task completion rate, team performance, and health scores.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🆕 Cross-Branch Task Delegation</div>
+        <span class="severity low">LOW</span>
+      </div>
+      <div class="detail">Currently, cross-branch tasks work by auto-resolving adminId from the assignee. Add explicit UI for owner to drag tasks between branches, with audit trail showing the transfer.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🆕 Real-time Collaboration Indicators</div>
+        <span class="severity low">LOW</span>
+      </div>
+      <div class="detail">Show which users are online and what screen they're viewing. Use the existing tracker/sessions collection to display "3 team members online" with presence dots.</div>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+
+  <!-- ═══════════════════ IMPLEMENTATION ORDER ═══════════════════ -->
+  <h2 style="font-size:22px;font-weight:900;margin-bottom:20px;">📋 Recommended Implementation Order</h2>
+
+  <table class="summary-table">
+    <thead>
+      <tr>
+        <th style="width:40px">#</th>
+        <th>Task</th>
+        <th style="width:80px">Severity</th>
+        <th style="width:100px">Effort</th>
+        <th style="width:80px">Files</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>1</td><td><strong>Create sanitizeHTML utility + replace all dangerouslySetInnerHTML</strong></td><td><span class="severity critical">CRITICAL</span></td><td>~30 min</td><td>7 files</td></tr>
+      <tr><td>2</td><td><strong>Add ProtectedRoute wrapper to all 40 routes</strong></td><td><span class="severity critical">CRITICAL</span></td><td>~20 min</td><td>1 file</td></tr>
+      <tr><td>3</td><td><strong>Fix createBranch race condition (reverse auth/write order)</strong></td><td><span class="severity critical">CRITICAL</span></td><td>~15 min</td><td>1 file</td></tr>
+      <tr><td>4</td><td><strong>Add delete cascade for projects, users, branches</strong></td><td><span class="severity critical">CRITICAL</span></td><td>~45 min</td><td>1 file</td></tr>
+      <tr><td>5</td><td><strong>Fix automation engine idempotency + memory leak</strong></td><td><span class="severity critical">CRITICAL</span></td><td>~30 min</td><td>1 file</td></tr>
+      <tr><td>6</td><td><strong>Fix approveLeave date loop bug</strong></td><td><span class="severity high">HIGH</span></td><td>~10 min</td><td>1 file</td></tr>
+      <tr><td>7</td><td><strong>Add leave balance validation before decrement</strong></td><td><span class="severity high">HIGH</span></td><td>~10 min</td><td>1 file</td></tr>
+      <tr><td>8</td><td><strong>Wrap 8 delete functions in try/catch with user feedback</strong></td><td><span class="severity high">HIGH</span></td><td>~20 min</td><td>1 file</td></tr>
+      <tr><td>9</td><td><strong>Add input sanitization to all Firestore writes</strong></td><td><span class="severity high">HIGH</span></td><td>~30 min</td><td>1 file</td></tr>
+      <tr><td>10</td><td><strong>Standardize assignment fields (assignedTo + assignees[])</strong></td><td><span class="severity high">HIGH</span></td><td>~45 min</td><td>6 files</td></tr>
+      <tr><td>11</td><td><strong>Fix team leader scoping (teamLeaderId everywhere)</strong></td><td><span class="severity high">HIGH</span></td><td>~20 min</td><td>3 files</td></tr>
+      <tr><td>12</td><td><strong>Add offline banner + disable destructive actions when offline</strong></td><td><span class="severity medium">MEDIUM</span></td><td>~15 min</td><td>2 files</td></tr>
+      <tr><td>13</td><td><strong>Add currentAdminId null guard in login flow</strong></td><td><span class="severity medium">MEDIUM</span></td><td>~10 min</td><td>1 file</td></tr>
+      <tr><td>14</td><td><strong>Replace 50+ index keys with unique IDs</strong></td><td><span class="severity medium">MEDIUM</span></td><td>~30 min</td><td>15 files</td></tr>
+      <tr><td>15</td><td><strong>Add maxLength to all text inputs</strong></td><td><span class="severity medium">MEDIUM</span></td><td>~20 min</td><td>8 files</td></tr>
+    </tbody>
+  </table>
+
+  <div style="margin-top:32px;padding:20px;background:#161b22;border:1px solid #30363d;border-radius:16px;font-size:13px;color:#8b949e;text-align:center;">
+    Generated from deep audit of 73 components · 5200+ lines of App.jsx · 31 Firestore listeners · 348 lines of security rules<br>
+    <span style="color:#6366f1;font-weight:700;">QMEX Management System</span> · Expert Architecture Plan v1.0
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "firebase-tools": "^15.8.0",
+    "vercel": "^50.25.4"
+  }
+}

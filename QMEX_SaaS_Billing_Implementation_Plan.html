@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>QMEX SaaS Billing + Approval System — Implementation Plan</title>
+<style>
+:root{
+  --bg:#06060b;--surface:#0e0e16;--s2:#15151f;--s3:#1c1c2a;
+  --border:#222235;--text:#e4e4ec;--muted:#5c5c72;
+  --accent:#6366f1;--super:#ec4899;--portal:#06b6d4;
+  --owner:#f59e0b;--admin:#8b5cf6;--success:#10b981;
+  --warning:#f59e0b;--danger:#f43f5e;--fn:#3b82f6;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+
+/* NAV */
+nav{position:fixed;top:0;left:0;right:0;z-index:100;background:rgba(6,6,11,.94);backdrop-filter:blur(20px);border-bottom:1px solid var(--border);height:54px;display:flex;align-items:center;padding:0 28px;gap:6px;overflow-x:auto}
+.nav-logo{font-size:15px;font-weight:900;margin-right:16px;white-space:nowrap;background:linear-gradient(135deg,var(--super),var(--accent));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+nav a{color:var(--muted);text-decoration:none;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;padding:5px 11px;border-radius:7px;white-space:nowrap;transition:.2s}
+nav a:hover,nav a.on{background:var(--s2);color:var(--text)}
+
+main{padding-top:54px}
+section{padding:64px 44px;max-width:1400px;margin:0 auto;border-bottom:1px solid var(--border)}
+.tag{font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:2px;display:inline-block;margin-bottom:10px}
+h2{font-size:clamp(24px,3.5vw,42px);font-weight:900;margin-bottom:12px}
+.desc{font-size:15px;color:var(--muted);max-width:720px;margin-bottom:36px}
+
+/* HERO */
+.hero{min-height:calc(100vh - 54px);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;background:radial-gradient(ellipse 100% 60% at 50% 40%,#1a0533,var(--bg));padding:60px 44px;max-width:100%}
+.hero-pill{background:linear-gradient(135deg,var(--super)22,var(--accent)22);border:1px solid var(--super)44;color:var(--super);font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:2px;padding:5px 18px;border-radius:100px;margin-bottom:24px}
+.hero h1{font-size:clamp(32px,6vw,70px);font-weight:900;line-height:1.05;background:linear-gradient(135deg,#fff 0%,var(--super) 45%,var(--accent) 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:18px}
+.hero p{font-size:17px;color:var(--muted);max-width:620px;margin-bottom:44px}
+.hero-stats{display:flex;gap:40px;justify-content:center;flex-wrap:wrap}
+.hstat .n{font-size:36px;font-weight:900;color:var(--super)}
+.hstat .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-top:2px}
+
+/* FLOW DIAGRAM */
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:4px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:24px 28px;margin-bottom:20px}
+.fn{background:var(--s2);border:1px solid var(--border);border-radius:9px;padding:9px 15px;font-size:12px;font-weight:700;white-space:nowrap}
+.fn.super{border-color:var(--super)44;background:var(--super)11;color:var(--super)}
+.fn.db{border-color:var(--accent)44;background:var(--accent)11;color:var(--accent)}
+.fn.cf{border-color:var(--fn)44;background:var(--fn)11;color:var(--fn)}
+.fn.mail{border-color:var(--success)44;background:var(--success)11;color:var(--success)}
+.fn.owner{border-color:var(--owner)44;background:var(--owner)11;color:var(--owner)}
+.fn.warn{border-color:var(--warning)44;background:var(--warning)11;color:var(--warning)}
+.fa{color:var(--muted);font-size:14px;font-weight:900;padding:0 4px;flex-shrink:0}
+
+/* CARDS */
+.cards{display:grid;gap:14px}
+.c2{grid-template-columns:repeat(auto-fit,minmax(360px,1fr))}
+.c3{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.c4{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:24px;transition:border-color .2s}
+.card:hover{border-color:var(--border)88}
+.card .ico{font-size:26px;margin-bottom:12px}
+.card h3{font-size:15px;font-weight:800;margin-bottom:8px}
+.card p,.card li{font-size:13px;color:var(--muted)}
+.card ul{padding-left:14px}.card li{margin-bottom:4px}
+
+/* FILE TREE */
+.tree-wrap{background:var(--surface);border:1px solid var(--border);border-radius:16px;overflow:hidden}
+.tree-head{padding:12px 20px;background:var(--s2);border-bottom:1px solid var(--border);font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+.tree-body{padding:20px 24px}
+.tree{font-family:'Fira Code','Courier New',monospace;font-size:12px;line-height:2;color:var(--muted)}
+.tree .new{color:var(--super);font-weight:700}
+.tree .upd{color:var(--warning);font-weight:700}
+.tree .dir{color:var(--accent);font-weight:800}
+.tree .ok{color:var(--success)}
+
+/* CODE */
+.code{background:#0d1117;border:1px solid var(--border);border-radius:14px;padding:22px;overflow-x:auto;margin-top:10px}
+.code pre{font-family:'Fira Code','Courier New',monospace;font-size:12px;line-height:1.75;color:#e8e8f0}
+.kw{color:#c792ea}.fn2{color:#82aaff}.str{color:#c3e88d}.cm{color:#546e7a}.nm{color:#f78c6c}.op{color:#89ddff}
+
+/* SPRINT */
+.sprint{display:flex;flex-direction:column;gap:2px}
+.sr{display:grid;grid-template-columns:100px 56px 1fr;gap:12px;align-items:start;padding:14px 16px;background:var(--surface);border-radius:10px;border:1px solid var(--border);transition:.2s}
+.sr:hover{border-color:var(--super)33}
+.sr .lab{font-size:11px;font-weight:900;color:var(--super)}
+.sr .day{font-size:10px;color:var(--muted);white-space:nowrap;padding-top:2px}
+.sr .ico{font-size:18px;padding-top:1px}
+.sr .txt{font-size:13px}
+.bar-w{height:4px;background:var(--border);border-radius:2px;margin-top:6px}
+.bar-f{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--super),var(--accent))}
+
+/* SCHEMA */
+.schema{background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden;margin-bottom:14px}
+.sch{padding:12px 18px;background:var(--s2);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px}
+.sch .nm2{font-family:monospace;font-size:13px;font-weight:900;color:var(--super)}
+.sch .path{font-family:monospace;font-size:10px;color:var(--muted)}
+.sch .bdg{margin-left:auto;background:var(--super)22;color:var(--super);font-size:9px;font-weight:900;padding:2px 9px;border-radius:6px;text-transform:uppercase}
+.sch .bdg2{margin-left:auto;background:var(--warning)22;color:var(--warning);font-size:9px;font-weight:900;padding:2px 9px;border-radius:6px;text-transform:uppercase}
+.sb{padding:12px 18px}
+.f{display:flex;gap:8px;padding:4px 0;border-bottom:1px solid var(--border)44;font-size:12px}
+.f:last-child{border-bottom:none}
+.f .n{font-family:monospace;font-weight:700;min-width:130px;color:var(--text)}
+.f .t{font-family:monospace;color:var(--owner);min-width:60px;font-size:11px}
+.f .d{color:var(--muted)}
+.new-field{color:var(--super)!important}
+
+/* TABLE */
+.at{width:100%;border-collapse:collapse;font-size:12px}
+.at th{padding:10px 14px;font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);text-align:left;border-bottom:2px solid var(--border);background:var(--s2)}
+.at td{padding:10px 14px;border-bottom:1px solid var(--border)}
+.at tr:last-child td{border-bottom:none}
+.at tr:hover td{background:var(--s2)}
+.y{color:var(--success);font-weight:900}.x{color:var(--danger)}.p{color:var(--warning)}
+
+/* STEP */
+.steps{display:flex;flex-direction:column;gap:0}
+.step{display:flex;gap:18px;padding:18px 0;border-bottom:1px solid var(--border)}
+.step:last-child{border-bottom:none}
+.sn{width:36px;height:36px;border-radius:50%;flex-shrink:0;background:linear-gradient(135deg,var(--super),var(--accent));display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:900;color:#fff}
+.step h4{font-size:13px;font-weight:800;margin-bottom:4px}
+.step p{font-size:12px;color:var(--muted)}
+.step code{display:inline-block;margin-top:6px;background:var(--s2);border:1px solid var(--border);padding:4px 10px;border-radius:7px;font-family:monospace;font-size:11px;color:var(--owner)}
+
+/* BADGE */
+.bdg{display:inline-flex;align-items:center;padding:2px 8px;border-radius:100px;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.3px}
+
+footer{text-align:center;padding:40px;color:var(--muted);font-size:11px;border-top:1px solid var(--border)}
+footer strong{color:var(--super)}
+@keyframes fadeUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
+section{animation:fadeUp .4s ease both}
+@media(max-width:768px){section{padding:40px 20px}.c2,.c3,.c4{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<nav>
+  <span class="nav-logo">⬡ QMEX SaaS Plan</span>
+  <a href="#overview">Overview</a>
+  <a href="#architecture">Architecture</a>
+  <a href="#flows">Flows</a>
+  <a href="#schema">Schema</a>
+  <a href="#files">Files</a>
+  <a href="#functions">Cloud Functions</a>
+  <a href="#ui">UI Screens</a>
+  <a href="#security">Security</a>
+  <a href="#sprints">Sprints</a>
+</nav>
+
+<main>
+
+<!-- ═══ HERO ═══ -->
+<section class="hero" id="overview">
+  <div class="hero-pill">Implementation Plan · SaaS Billing + Approval System</div>
+  <h1>QMEX SaaS<br>Registration & Billing</h1>
+  <p>A complete owner onboarding pipeline — self-registration, Super Admin email approval, automatic account creation, and multi-tenant data isolation — built directly into the existing QMEX platform.</p>
+  <div class="hero-stats">
+    <div class="hstat"><div class="n">3</div><div class="l">New Screens</div></div>
+    <div class="hstat"><div class="n">5</div><div class="l">Cloud Functions</div></div>
+    <div class="hstat"><div class="n">3</div><div class="l">New Collections</div></div>
+    <div class="hstat"><div class="n">1</div><div class="l">Super Admin</div></div>
+    <div class="hstat"><div class="n">∞</div><div class="l">Tenants</div></div>
+  </div>
+</section>
+
+<!-- ═══ ARCHITECTURE ═══ -->
+<section id="architecture">
+  <div class="tag" style="color:var(--super)">01 · System Design</div>
+  <h2>How It Fits Into QMEX</h2>
+  <p class="desc">The registration + approval system wraps around the existing QMEX app. Three new public routes are added. All approval logic lives in Firebase Cloud Functions — the UI never handles sensitive operations.</p>
+
+  <div class="cards c2" style="margin-bottom:28px">
+    <div class="card" style="border-color:var(--super)33">
+      <div class="ico">🌐</div>
+      <h3 style="color:var(--super)">What Gets Added to Main QMEX App (ms/ms/)</h3>
+      <ul>
+        <li>New public route: <code>/register</code> — owner registration form</li>
+        <li>New public route: <code>/pending</code> — "awaiting approval" page</li>
+        <li>New route: <code>/approve-confirm</code> — approval result page</li>
+        <li>Login gate updated — checks <code>users</code> collection + status</li>
+        <li>OwnerDashboard scoped to <code>companyId</code></li>
+        <li>All DataContext queries gain <code>companyId</code> filter</li>
+      </ul>
+    </div>
+    <div class="card" style="border-color:var(--accent)33">
+      <div class="ico">🛡</div>
+      <h3 style="color:var(--accent)">What Gets Added to Control Panel</h3>
+      <ul>
+        <li>New screen: <strong>Registration Requests</strong> — view pending/approved/rejected</li>
+        <li>Manual approve/reject buttons in the Control Panel</li>
+        <li>Companies list (replaces Tenants — same concept, new name)</li>
+        <li>Notification badge on sidebar when new request arrives</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3 style="font-size:17px;font-weight:900;margin-bottom:14px">Full System Flow</h3>
+  <div class="flow">
+    <div class="fn owner">Owner fills /register</div><div class="fa">→</div>
+    <div class="fn db">registration_requests</div><div class="fa">→</div>
+    <div class="fn cf">Cloud Function trigger</div><div class="fa">→</div>
+    <div class="fn mail">Email → balasamy8888@gmail.com</div>
+  </div>
+  <div class="flow">
+    <div class="fn super">Super Admin clicks Approve</div><div class="fa">→</div>
+    <div class="fn cf">approveRequest Function</div><div class="fa">→</div>
+    <div class="fn db">Create Auth + companies + users</div><div class="fa">→</div>
+    <div class="fn mail">Send setup email to Owner</div>
+  </div>
+  <div class="flow">
+    <div class="fn owner">Owner receives email → sets password</div><div class="fa">→</div>
+    <div class="fn db">Login checks users/{uid} status</div><div class="fa">→</div>
+    <div class="fn owner">Loads Owner Dashboard</div>
+  </div>
+
+  <div class="cards c3" style="margin-top:24px">
+    <div class="card">
+      <div class="ico">📧</div>
+      <h3>Fixed Super Admin Email</h3>
+      <p>All registration notifications go to <code style="color:var(--super)">balasamy8888@gmail.com</code> hardcoded in Cloud Functions. Approve/reject links are single-use and token-validated.</p>
+    </div>
+    <div class="card">
+      <div class="ico">🔐</div>
+      <h3>secureToken Safety</h3>
+      <p>Each request generates a <code style="color:var(--owner)">secureToken</code> (UUID v4). Cloud Functions validate the token matches the requestId before processing. Tokens expire after 7 days.</p>
+    </div>
+    <div class="card">
+      <div class="ico">🏢</div>
+      <h3>Multi-Tenant Isolation</h3>
+      <p>Each approved company gets a unique <code style="color:var(--accent)">companyId</code>. All Firestore reads/writes in the QMEX app are scoped to <code>companyId</code> in every query.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ FLOWS ═══ -->
+<section id="flows">
+  <div class="tag" style="color:var(--fn)">02 · Detailed Flows</div>
+  <h2>All System Flows</h2>
+  <p class="desc">Five distinct flows handle every user journey from registration to daily use.</p>
+
+  <div class="cards c2">
+
+    <!-- FLOW A -->
+    <div class="card" style="border-color:var(--owner)33">
+      <div class="ico">📝</div>
+      <h3 style="color:var(--owner)">Flow A — Owner Registration</h3>
+      <div class="steps">
+        <div class="step"><div class="sn">1</div><div><h4>Owner visits /register</h4><p>Public page — no login required. Form fields: ownerName, email, companyName.</p></div></div>
+        <div class="step"><div class="sn">2</div><div><h4>Submit → Firestore write</h4><p>Creates doc in <code>registration_requests</code> with status: "pending" + random UUID secureToken.</p><code>status: "pending", secureToken: uuid()</code></div></div>
+        <div class="step"><div class="sn">3</div><div><h4>Redirect to /pending</h4><p>Shows "Your request has been submitted! You'll receive an email once approved."</p></div></div>
+        <div class="step"><div class="sn">4</div><div><h4>Firestore trigger fires</h4><p>Cloud Function <code>onRegistrationCreated</code> detects new doc → sends formatted email to Super Admin.</p></div></div>
+      </div>
+    </div>
+
+    <!-- FLOW B -->
+    <div class="card" style="border-color:var(--success)33">
+      <div class="ico">✅</div>
+      <h3 style="color:var(--success)">Flow B — Super Admin Approves</h3>
+      <div class="steps">
+        <div class="step"><div class="sn">1</div><div><h4>Super Admin receives email</h4><p>Formatted email shows owner details + two buttons: Approve and Reject.</p></div></div>
+        <div class="step"><div class="sn">2</div><div><h4>Clicks Approve link</h4><code>/approveRequest?requestId=X&token=Y</code></div></div>
+        <div class="step"><div class="sn">3</div><div><h4>Cloud Function validates token</h4><p>Checks token matches request. Rejects if expired or mismatched.</p></div></div>
+        <div class="step"><div class="sn">4</div><div><h4>Creates Firebase Auth user</h4><p>Uses Admin SDK <code>auth.createUser()</code> + sends password reset email for owner to set their own password.</p></div></div>
+        <div class="step"><div class="sn">5</div><div><h4>Writes Firestore docs</h4><p>Creates <code>companies/{companyId}</code> + <code>users/{uid}</code> with role: owner, companyId, status: active.</p></div></div>
+        <div class="step"><div class="sn">6</div><div><h4>Sends approval email to owner</h4><p>Email contains: "You're approved! Click here to set your password and access your dashboard."</p></div></div>
+        <div class="step"><div class="sn">7</div><div><h4>Redirects Super Admin</h4><p>Browser shows /approve-confirm?status=approved — success confirmation page.</p></div></div>
+      </div>
+    </div>
+
+    <!-- FLOW C -->
+    <div class="card" style="border-color:var(--danger)33">
+      <div class="ico">❌</div>
+      <h3 style="color:var(--danger)">Flow C — Super Admin Rejects</h3>
+      <div class="steps">
+        <div class="step"><div class="sn">1</div><div><h4>Clicks Reject link</h4><code>/rejectRequest?requestId=X&token=Y</code></div></div>
+        <div class="step"><div class="sn">2</div><div><h4>Token validated</h4><p>Same validation as approve. Status updated to "rejected".</p></div></div>
+        <div class="step"><div class="sn">3</div><div><h4>Rejection email sent to owner</h4><p>"Unfortunately your registration request was not approved."</p></div></div>
+        <div class="step"><div class="sn">4</div><div><h4>Confirmation shown</h4><p>/approve-confirm?status=rejected shown to Super Admin.</p></div></div>
+      </div>
+    </div>
+
+    <!-- FLOW D -->
+    <div class="card" style="border-color:var(--accent)33">
+      <div class="ico">🔑</div>
+      <h3 style="color:var(--accent)">Flow D — Owner Login</h3>
+      <div class="steps">
+        <div class="step"><div class="sn">1</div><div><h4>Owner sets password via email link</h4><p>Firebase password reset link lets owner set their password.</p></div></div>
+        <div class="step"><div class="sn">2</div><div><h4>Owner logs in at /login</h4><p>Standard Firebase Auth signInWithEmailAndPassword.</p></div></div>
+        <div class="step"><div class="sn">3</div><div><h4>Login gate runs</h4><p>Checks <code>users/{uid}</code> exists AND <code>status === 'active'</code>. Blocked users see error.</p></div></div>
+        <div class="step"><div class="sn">4</div><div><h4>Company loaded</h4><p>Reads <code>companies/{companyId}</code> and checks status is active. Sets companyId in AppContext.</p></div></div>
+        <div class="step"><div class="sn">5</div><div><h4>Redirected to Owner Dashboard</h4><p>All data in dashboard is scoped to their companyId.</p></div></div>
+      </div>
+    </div>
+
+    <!-- FLOW E -->
+    <div class="card" style="border-color:var(--portal)33">
+      <div class="ico">🛡</div>
+      <h3 style="color:var(--portal)">Flow E — Control Panel Management</h3>
+      <div class="steps">
+        <div class="step"><div class="sn">1</div><div><h4>Super Admin logs into Control Panel</h4><p>admin.qmex.io — only balasamy8888@gmail.com (in superAdmins collection).</p></div></div>
+        <div class="step"><div class="sn">2</div><div><h4>Views Registration Requests screen</h4><p>Live list of all pending, approved, and rejected requests.</p></div></div>
+        <div class="step"><div class="sn">3</div><div><h4>Manual approve/reject</h4><p>Calls same Cloud Functions via button click — no email link needed.</p></div></div>
+        <div class="step"><div class="sn">4</div><div><h4>Manages Companies + Users</h4><p>Can suspend companies, disable users, change plans, generate invites.</p></div></div>
+      </div>
+    </div>
+
+    <!-- FLOW F -->
+    <div class="card" style="border-color:var(--admin)33">
+      <div class="ico">🏢</div>
+      <h3 style="color:var(--admin)">Flow F — Owner Creates Team</h3>
+      <div class="steps">
+        <div class="step"><div class="sn">1</div><div><h4>Owner logs in → Owner Dashboard</h4><p>Dashboard shows company overview scoped to their companyId.</p></div></div>
+        <div class="step"><div class="sn">2</div><div><h4>Hires Admins / Employees</h4><p>Uses existing QMEX user creation flow. All created users get <code>companyId</code> stamped.</p></div></div>
+        <div class="step"><div class="sn">3</div><div><h4>All data isolated</h4><p>Every task, project, report, invoice uses <code>companyId</code> in queries — zero cross-tenant leakage.</p></div></div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ═══ SCHEMA ═══ -->
+<section id="schema">
+  <div class="tag" style="color:var(--owner)">03 · Firestore Schema</div>
+  <h2>New & Updated Collections</h2>
+  <p class="desc">Three new collections (<code>registration_requests</code>, <code>companies</code>) and updates to the existing <code>users</code> collection to add <code>companyId</code> and <code>status</code>.</p>
+
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px">
+
+    <div class="schema">
+      <div class="sch"><div><div class="nm2">registration_requests</div><div class="path">registration_requests/{requestId}</div></div><div class="bdg">NEW</div></div>
+      <div class="sb">
+        <div class="f"><span class="n">requestId</span><span class="t">string</span><span class="d">Auto Firestore ID</span></div>
+        <div class="f"><span class="n">ownerName</span><span class="t">string</span><span class="d">Full name of applicant</span></div>
+        <div class="f"><span class="n">email</span><span class="t">string</span><span class="d">Applicant email</span></div>
+        <div class="f"><span class="n">companyName</span><span class="t">string</span><span class="d">Organization name</span></div>
+        <div class="f"><span class="n new-field">status</span><span class="t">enum</span><span class="d">pending | approved | rejected</span></div>
+        <div class="f"><span class="n new-field">secureToken</span><span class="t">string</span><span class="d">UUID v4 — validates approve/reject links</span></div>
+        <div class="f"><span class="n">createdAt</span><span class="t">ISO</span><span class="d">Submission timestamp</span></div>
+        <div class="f"><span class="n">processedAt</span><span class="t">ISO?</span><span class="d">When approved or rejected</span></div>
+        <div class="f"><span class="n">processedBy</span><span class="t">string?</span><span class="d">"super_admin" or "control_panel"</span></div>
+        <div class="f"><span class="n">companyId</span><span class="t">string?</span><span class="d">Set after approval</span></div>
+        <div class="f"><span class="n">uid</span><span class="t">string?</span><span class="d">Firebase Auth UID set after approval</span></div>
+        <div class="f"><span class="n">tokenExpiresAt</span><span class="t">ISO</span><span class="d">7 days from createdAt</span></div>
+      </div>
+    </div>
+
+    <div class="schema">
+      <div class="sch"><div><div class="nm2">companies</div><div class="path">companies/{companyId}</div></div><div class="bdg">NEW</div></div>
+      <div class="sb">
+        <div class="f"><span class="n">companyId</span><span class="t">string</span><span class="d">Auto Firestore ID (used everywhere)</span></div>
+        <div class="f"><span class="n">name</span><span class="t">string</span><span class="d">Company display name</span></div>
+        <div class="f"><span class="n">slug</span><span class="t">string</span><span class="d">URL-safe lowercase name</span></div>
+        <div class="f"><span class="n">status</span><span class="t">enum</span><span class="d">active | suspended | trial</span></div>
+        <div class="f"><span class="n">ownerId</span><span class="t">string</span><span class="d">Firebase Auth UID of owner</span></div>
+        <div class="f"><span class="n">ownerEmail</span><span class="t">string</span><span class="d">Owner email (for reference)</span></div>
+        <div class="f"><span class="n">plan</span><span class="t">enum</span><span class="d">free | starter | pro | enterprise</span></div>
+        <div class="f"><span class="n">maxUsers</span><span class="t">number</span><span class="d">User cap for plan</span></div>
+        <div class="f"><span class="n">createdAt</span><span class="t">ISO</span><span class="d">Approval timestamp</span></div>
+        <div class="f"><span class="n">requestId</span><span class="t">string</span><span class="d">Links back to original request</span></div>
+      </div>
+    </div>
+
+    <div class="schema">
+      <div class="sch"><div><div class="nm2">users</div><div class="path">users/{uid}</div></div><div class="bdg2">UPDATED</div></div>
+      <div class="sb">
+        <div class="f"><span class="n new-field">companyId</span><span class="t">string</span><span class="d">★ Links user to company (tenant key)</span></div>
+        <div class="f"><span class="n new-field">status</span><span class="t">enum</span><span class="d">★ active | suspended | pending — login gate</span></div>
+        <div class="f"><span class="n new-field">isActive</span><span class="t">bool</span><span class="d">★ Quick enable/disable flag</span></div>
+        <div class="f"><span class="n new-field">forcePasswordChange</span><span class="t">bool</span><span class="d">★ true on first login for new accounts</span></div>
+        <div class="f"><span class="n">id</span><span class="t">string</span><span class="d">Firebase Auth UID</span></div>
+        <div class="f"><span class="n">email</span><span class="t">string</span><span class="d">User email</span></div>
+        <div class="f"><span class="n">role</span><span class="t">enum</span><span class="d">owner | admin | team_leader | employee | client</span></div>
+        <div class="f"><span class="n">name</span><span class="t">string</span><span class="d">Display name</span></div>
+        <div class="f"><span class="n">ownerId, adminId</span><span class="t">string</span><span class="d">Hierarchy chain fields (unchanged)</span></div>
+        <div class="f"><span class="n">createdAt</span><span class="t">ISO</span><span class="d">Account creation date</span></div>
+      </div>
+    </div>
+
+  </div>
+
+  <div style="margin-top:20px;background:var(--surface);border:1px solid var(--warning)33;border-radius:14px;padding:20px 24px">
+    <h3 style="font-size:14px;font-weight:900;color:var(--warning);margin-bottom:10px">⚡ companyId Added to ALL Existing Collections</h3>
+    <p style="font-size:13px;color:var(--muted)">tasks, reports, projects, timeLogs, attendance, comms, auditLogs — every collection gets <code style="color:var(--super)">companyId</code> stamped on every write. DataContext queries become:</p>
+    <div class="code"><pre><span class="cm">// Every query in DataContext adds this as the FIRST filter:</span>
+<span class="kw">const</span> q = <span class="fn2">query</span>(
+  <span class="fn2">collection</span>(db, <span class="str">'tasks'</span>),
+  <span class="fn2">where</span>(<span class="str">'companyId'</span>, <span class="str">'=='</span>, currentCompanyId),  <span class="cm">// ← NEW</span>
+  <span class="fn2">where</span>(<span class="str">'adminId'</span>, <span class="str">'=='</span>, currentAdminId)        <span class="cm">// ← existing</span>
+);</pre></div>
+  </div>
+</section>
+
+<!-- ═══ FILES ═══ -->
+<section id="files">
+  <div class="tag" style="color:var(--accent)">04 · File Map</div>
+  <h2>All Files to Create or Update</h2>
+  <p class="desc">Every file needed — new files in pink, updated files in yellow, existing unchanged files in green.</p>
+
+  <div class="cards c2">
+
+    <div class="tree-wrap">
+      <div class="tree-head">🌐 ms/ms/ — Main QMEX App</div>
+      <div class="tree-body">
+        <div class="tree">
+<span class="dir">components/</span>
+├── <span class="new">RegistrationPage.jsx</span>          <span class="cm">← NEW: /register</span>
+├── <span class="new">RegistrationPending.jsx</span>       <span class="cm">← NEW: /pending</span>
+├── <span class="new">ApproveConfirmPage.jsx</span>        <span class="cm">← NEW: /approve-confirm</span>
+├── <span class="upd">OwnerDashboard.jsx</span>            <span class="cm">← UPDATE: scope to companyId</span>
+├── <span class="upd">LoginScreen.jsx</span>               <span class="cm">← UPDATE: add status gate</span>
+└── <span class="ok">... (all other screens unchanged)</span>
+
+<span class="dir">context/</span>
+├── <span class="upd">AppContext.jsx</span>                <span class="cm">← UPDATE: load companyId, company doc</span>
+└── <span class="upd">DataContext.jsx</span>               <span class="cm">← UPDATE: add companyId to all queries</span>
+
+<span class="dir">root/</span>
+├── <span class="upd">App.jsx</span>                       <span class="cm">← UPDATE: add /register, /pending, /approve-confirm routes</span>
+└── <span class="ok">firebase.js, main.jsx (unchanged)</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tree-wrap">
+      <div class="tree-head">🛡 qmex-control-panel/ — Control Panel</div>
+      <div class="tree-body">
+        <div class="tree">
+<span class="dir">src/components/screens/</span>
+├── <span class="ok">Dashboard.jsx</span>                 <span class="cm">✓ done</span>
+├── <span class="ok">TenantsManager.jsx</span>            <span class="cm">✓ done</span>
+├── <span class="new">RegistrationRequests.jsx</span>      <span class="cm">← NEW: view all requests</span>
+├── <span class="new">UserCreator.jsx</span>               <span class="cm">← NEW: multi-step form</span>
+├── <span class="new">UsersDirectory.jsx</span>            <span class="cm">← NEW: global user search</span>
+├── <span class="new">InviteManager.jsx</span>             <span class="cm">← NEW: invite codes</span>
+├── <span class="new">AuditLog.jsx</span>                  <span class="cm">← NEW: system events</span>
+└── <span class="new">Settings.jsx</span>                  <span class="cm">← NEW: platform settings</span>
+
+<span class="dir">src/components/layout/</span>
+└── <span class="upd">Sidebar.jsx</span>                   <span class="cm">← UPDATE: add Requests nav item + badge</span>
+
+<span class="dir">src/context/</span>
+└── <span class="upd">DataContext.jsx</span>               <span class="cm">← UPDATE: add registration_requests CRUD</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tree-wrap">
+      <div class="tree-head">☁ functions/ — Firebase Cloud Functions</div>
+      <div class="tree-body">
+        <div class="tree">
+<span class="dir">functions/</span>                         <span class="cm">← NEW folder at ms/ms/ level</span>
+├── <span class="new">package.json</span>
+├── <span class="new">index.js</span>                      <span class="cm">← all 5 Cloud Functions</span>
+├── <span class="new">.env</span>                          <span class="cm">← SENDGRID_API_KEY</span>
+└── <span class="new">emailTemplates.js</span>             <span class="cm">← HTML email templates
+
+<span class="dir">Functions inside index.js:</span>
+├── <span class="fn2">onRegistrationCreated</span>         <span class="cm">← Firestore trigger</span>
+├── <span class="fn2">approveRequest</span>                <span class="cm">← HTTP: email link handler</span>
+├── <span class="fn2">rejectRequest</span>                 <span class="cm">← HTTP: email link handler</span>
+├── <span class="fn2">manualApprove</span>                 <span class="cm">← Callable: from Control Panel</span>
+└── <span class="fn2">manualReject</span>                  <span class="cm">← Callable: from Control Panel</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tree-wrap">
+      <div class="tree-head">🔒 Firestore Security Rules</div>
+      <div class="tree-body">
+        <div class="tree">
+<span class="dir">firestore.rules</span>
+├── <span class="new">registration_requests</span>         <span class="cm">← public create, super_admin read/write</span>
+├── <span class="new">companies</span>                     <span class="cm">← read if companyId matches, write via CF only</span>
+├── <span class="upd">users</span>                         <span class="cm">← read/write if companyId matches token</span>
+├── <span class="upd">tasks, projects, etc.</span>         <span class="cm">← all gain companyId check</span>
+└── <span class="new">controlPanelLogs</span>              <span class="cm">← super_admin only</span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ═══ CLOUD FUNCTIONS ═══ -->
+<section id="functions">
+  <div class="tag" style="color:var(--fn)">05 · Cloud Functions</div>
+  <h2>5 Cloud Functions</h2>
+  <p class="desc">All sensitive operations — user creation, token validation, email sending — run server-side only. The UI never touches Firebase Admin SDK.</p>
+
+  <div class="cards c2" style="margin-bottom:24px">
+    <div class="card" style="border-color:var(--fn)33">
+      <div class="ico">🔔</div>
+      <h3 style="color:var(--fn)">1. onRegistrationCreated</h3>
+      <p><strong>Trigger:</strong> Firestore <code>onCreate</code> on <code>registration_requests/{id}</code></p>
+      <p style="margin-top:8px"><strong>Does:</strong> Sends formatted HTML email to <code>balasamy8888@gmail.com</code> with owner details and clickable Approve / Reject buttons.</p>
+    </div>
+    <div class="card" style="border-color:var(--success)33">
+      <div class="ico">✅</div>
+      <h3 style="color:var(--success)">2. approveRequest (HTTP GET)</h3>
+      <p><strong>Trigger:</strong> HTTP GET <code>/approveRequest?requestId=X&token=Y</code></p>
+      <p style="margin-top:8px"><strong>Does:</strong> Validates token → creates Auth user → writes companies + users docs → sends password setup email to owner → redirects to /approve-confirm?status=approved</p>
+    </div>
+    <div class="card" style="border-color:var(--danger)33">
+      <div class="ico">❌</div>
+      <h3 style="color:var(--danger)">3. rejectRequest (HTTP GET)</h3>
+      <p><strong>Trigger:</strong> HTTP GET <code>/rejectRequest?requestId=X&token=Y</code></p>
+      <p style="margin-top:8px"><strong>Does:</strong> Validates token → marks request rejected → sends rejection email to owner → redirects to /approve-confirm?status=rejected</p>
+    </div>
+    <div class="card" style="border-color:var(--super)33">
+      <div class="ico">🛡</div>
+      <h3 style="color:var(--super)">4. manualApprove (Callable)</h3>
+      <p><strong>Trigger:</strong> Called from Control Panel UI (httpsCallable)</p>
+      <p style="margin-top:8px"><strong>Does:</strong> Same logic as approveRequest but callable from authenticated Control Panel. Checks caller is in superAdmins collection.</p>
+    </div>
+    <div class="card" style="border-color:var(--super)33">
+      <div class="ico">🛡</div>
+      <h3 style="color:var(--super)">5. manualReject (Callable)</h3>
+      <p><strong>Trigger:</strong> Called from Control Panel UI (httpsCallable)</p>
+      <p style="margin-top:8px"><strong>Does:</strong> Same logic as rejectRequest but callable. Updates status, sends rejection email to owner.</p>
+    </div>
+  </div>
+
+  <h3 style="font-size:16px;font-weight:900;margin-bottom:12px">Email Template — Super Admin Notification</h3>
+  <div class="code"><pre><span class="cm">// Sent to balasamy8888@gmail.com when new registration arrives</span>
+Subject: <span class="str">🔔 New QMEX Registration Request — {companyName}</span>
+
+Body (HTML):
+  Owner Name:    <span class="nm">{ownerName}</span>
+  Company:       <span class="nm">{companyName}</span>
+  Email:         <span class="nm">{email}</span>
+  Submitted:     <span class="nm">{createdAt}</span>
+
+  [  ✅ APPROVE  ]  →  https://us-central1-founder-os-882f1.cloudfunctions.net/approveRequest
+                       <span class="str">?requestId={requestId}&token={secureToken}</span>
+
+  [  ❌ REJECT   ]  →  https://us-central1-founder-os-882f1.cloudfunctions.net/rejectRequest
+                       <span class="str">?requestId={requestId}&token={secureToken}</span></pre></div>
+
+  <h3 style="font-size:16px;font-weight:900;margin:24px 0 12px">Email Template — Owner Approval</h3>
+  <div class="code"><pre>Subject: <span class="str">🎉 Welcome to QMEX! Your account is ready — {companyName}</span>
+
+Body (HTML):
+  Hi <span class="nm">{ownerName}</span>,
+
+  Your QMEX account for <span class="nm">{companyName}</span> has been approved! 🎉
+
+  Click below to set your password and access your dashboard:
+
+  [  🔑 Set Password & Login  ]  →  Firebase password reset link
+
+  Login URL: <span class="str">https://app.qmex.io/login</span>
+  Your email: <span class="nm">{email}</span></pre></div>
+</section>
+
+<!-- ═══ UI SCREENS ═══ -->
+<section id="ui">
+  <div class="tag" style="color:var(--admin)">06 · UI Screens</div>
+  <h2>New UI Screens</h2>
+  <p class="desc">Three new public screens in the main QMEX app + one new screen in the Control Panel.</p>
+
+  <div class="cards c2">
+
+    <div class="card" style="border-color:var(--owner)33">
+      <div class="ico">📝</div>
+      <h3 style="color:var(--owner)">/register — Owner Registration</h3>
+      <ul>
+        <li>Public page — accessible without login</li>
+        <li>Centered card with QMEX branding</li>
+        <li>Fields: Owner Name, Email, Company Name</li>
+        <li>Client-side validation (required, email format)</li>
+        <li>On submit: writes to Firestore, shows loading spinner</li>
+        <li>On success: redirects to /pending</li>
+        <li>Duplicate email check: shows "Already registered" if pending</li>
+        <li>Link to /login for existing users</li>
+      </ul>
+    </div>
+
+    <div class="card" style="border-color:var(--portal)33">
+      <div class="ico">⏳</div>
+      <h3 style="color:var(--portal)">/pending — Awaiting Approval</h3>
+      <ul>
+        <li>Shows after registration form submitted</li>
+        <li>Displays company name + email submitted</li>
+        <li>Status indicator: "Under Review" → "Approved" → "Rejected"</li>
+        <li>Live Firestore listener — updates in real-time</li>
+        <li>If approved: shows link to login immediately</li>
+        <li>If rejected: shows rejection message</li>
+        <li>If still pending: shows "Typically reviewed within 24 hours"</li>
+      </ul>
+    </div>
+
+    <div class="card" style="border-color:var(--success)33">
+      <div class="ico">🎉</div>
+      <h3 style="color:var(--success)">/approve-confirm — Approval Result</h3>
+      <ul>
+        <li>Shown to Super Admin after clicking approve/reject link</li>
+        <li>Reads <code>?status=approved</code> or <code>?status=rejected</code> from URL</li>
+        <li>Approved: green success state with company name</li>
+        <li>Rejected: message confirming rejection sent</li>
+        <li>Error state: if token invalid or already processed</li>
+        <li>No authentication required — just shows result</li>
+      </ul>
+    </div>
+
+    <div class="card" style="border-color:var(--super)33">
+      <div class="ico">🛡</div>
+      <h3 style="color:var(--super)">Control Panel — Registration Requests Screen</h3>
+      <ul>
+        <li>Live list of all registration_requests</li>
+        <li>Filter by status: pending / approved / rejected</li>
+        <li>Search by company name or email</li>
+        <li>Each row: name, company, email, date, status badge, actions</li>
+        <li>Approve / Reject buttons call manualApprove/manualReject callable</li>
+        <li>Pending requests highlighted with pulsing badge</li>
+        <li>Sidebar shows count badge of pending requests</li>
+      </ul>
+    </div>
+
+    <div class="card" style="border-color:var(--owner)33">
+      <div class="ico">👑</div>
+      <h3 style="color:var(--owner)">Owner Dashboard (updated)</h3>
+      <ul>
+        <li>Loads after login if role === 'owner'</li>
+        <li>Shows company name prominently at top</li>
+        <li>All stat cards scoped to companyId</li>
+        <li>User management: can hire admins, employees, clients</li>
+        <li>All created users automatically get companyId stamped</li>
+        <li>Company settings panel: update name, plan (view only)</li>
+        <li>Team overview: count by role</li>
+      </ul>
+    </div>
+
+    <div class="card" style="border-color:var(--accent)33">
+      <div class="ico">🔐</div>
+      <h3 style="color:var(--accent)">Login Screen (updated gate)</h3>
+      <ul>
+        <li>After Firebase Auth succeeds, loads <code>users/{uid}</code></li>
+        <li>If doc not found → "Account not found. Register first."</li>
+        <li>If <code>status !== 'active'</code> → "Account not approved yet."</li>
+        <li>If <code>isActive === false</code> → "Account has been suspended."</li>
+        <li>Loads company doc + sets companyId in AppContext</li>
+        <li>Redirects based on role: owner → /dashboard</li>
+        <li>Link to /register for new users</li>
+      </ul>
+    </div>
+
+  </div>
+</section>
+
+<!-- ═══ SECURITY ═══ -->
+<section id="security">
+  <div class="tag" style="color:var(--danger)">07 · Security Model</div>
+  <h2>Security Rules + Token Validation</h2>
+
+  <div class="cards c3" style="margin-bottom:24px">
+    <div class="card">
+      <div class="ico">🔑</div>
+      <h3>secureToken Validation</h3>
+      <p>UUID v4 generated on request creation. Stored in Firestore. Cloud Functions compare token from URL query param against stored value. Tokens expire after 7 days.</p>
+    </div>
+    <div class="card">
+      <div class="ico">🚫</div>
+      <h3>Single-Use Links</h3>
+      <p>After approval/rejection, token is marked used. Second click shows "This link has already been used." Prevents replay attacks.</p>
+    </div>
+    <div class="card">
+      <div class="ico">🔒</div>
+      <h3>Admin SDK Only</h3>
+      <p>Firebase Auth user creation uses Admin SDK in Cloud Functions only. The browser never calls <code>createUser()</code> — eliminating account creation without approval.</p>
+    </div>
+    <div class="card">
+      <div class="ico">🏢</div>
+      <h3>companyId Isolation</h3>
+      <p>Every Firestore query filters by companyId. Firestore rules also enforce this via JWT custom claims set during approval.</p>
+    </div>
+    <div class="card">
+      <div class="ico">⛔</div>
+      <h3>Login Gate</h3>
+      <p>Even if a user somehow exists in Firebase Auth without going through approval, the users/{uid} doc check blocks access. No doc = no access.</p>
+    </div>
+    <div class="card">
+      <div class="ico">📋</div>
+      <h3>Firestore Rules Summary</h3>
+      <p><code>registration_requests</code>: anyone can create, only super_admin can read/update. <code>companies</code>: read if JWT companyId matches. <code>users</code>: read if same companyId.</p>
+    </div>
+  </div>
+
+  <div class="code"><pre><span class="cm">// firestore.rules — key sections</span>
+<span class="kw">match</span> /registration_requests/{requestId} {
+  <span class="cm">// Anyone can register (public)</span>
+  <span class="kw">allow create</span>: <span class="kw">if</span> request.auth == null || request.auth != null;
+  <span class="cm">// Only processed by Cloud Functions (Admin SDK bypasses rules)</span>
+  <span class="kw">allow read, update</span>: <span class="kw">if</span> false; <span class="cm">// Cloud Functions use admin SDK</span>
+}
+
+<span class="kw">match</span> /companies/{companyId} {
+  <span class="cm">// Users can only read their own company</span>
+  <span class="kw">allow read</span>: <span class="kw">if</span> request.auth.token.companyId == companyId;
+  <span class="kw">allow write</span>: <span class="kw">if</span> false; <span class="cm">// Cloud Functions + Control Panel only</span>
+}
+
+<span class="kw">match</span> /users/{userId} {
+  <span class="kw">allow read</span>: <span class="kw">if</span> request.auth != null
+    && resource.data.companyId == request.auth.token.companyId;
+}
+
+<span class="kw">match</span> /tasks/{taskId} {
+  <span class="kw">allow read, write</span>: <span class="kw">if</span> request.auth != null
+    && resource.data.companyId == request.auth.token.companyId;
+}</pre></div>
+</section>
+
+<!-- ═══ SPRINTS ═══ -->
+<section id="sprints">
+  <div class="tag" style="color:var(--success)">08 · Build Sprints</div>
+  <h2>Implementation Roadmap — 14 Days</h2>
+  <p class="desc">7 focused sprints, each delivering a working testable feature. Ordered so that each sprint builds on the last.</p>
+
+  <div class="sprint">
+    <div class="sr">
+      <div><div class="lab">Sprint 1</div><div class="day">Days 1–2</div></div>
+      <div class="ico">🔥</div>
+      <div>
+        <div class="txt"><strong>Cloud Functions scaffold + SendGrid setup</strong> — Initialize functions/ folder, install firebase-functions + @sendgrid/mail, write onRegistrationCreated trigger, test with emulator.</div>
+        <div class="bar-w"><div class="bar-f" style="width:100%"></div></div>
+        <div style="margin-top:8px;font-size:12px;color:var(--muted)">Deliverable: New registration → email lands in balasamy8888@gmail.com inbox</div>
+      </div>
+    </div>
+    <div class="sr">
+      <div><div class="lab">Sprint 2</div><div class="day">Days 3–4</div></div>
+      <div class="ico">✅</div>
+      <div>
+        <div class="txt"><strong>approveRequest + rejectRequest HTTP functions</strong> — Token validation, Firebase Auth user creation, Firestore writes (companies + users), password reset email, redirect logic.</div>
+        <div class="bar-w"><div class="bar-f" style="width:90%"></div></div>
+        <div style="margin-top:8px;font-size:12px;color:var(--muted)">Deliverable: Clicking approve/reject link fully processes the request end-to-end</div>
+      </div>
+    </div>
+    <div class="sr">
+      <div><div class="lab">Sprint 3</div><div class="day">Days 5–6</div></div>
+      <div class="ico">📝</div>
+      <div>
+        <div class="txt"><strong>Registration UI in QMEX main app</strong> — RegistrationPage.jsx at /register, RegistrationPending.jsx at /pending (with live Firestore listener), ApproveConfirmPage.jsx at /approve-confirm. Wire into App.jsx routes.</div>
+        <div class="bar-w"><div class="bar-f" style="width:80%"></div></div>
+        <div style="margin-top:8px;font-size:12px;color:var(--muted)">Deliverable: Owner can submit form, see pending status update live</div>
+      </div>
+    </div>
+    <div class="sr">
+      <div><div class="lab">Sprint 4</div><div class="day">Day 7</div></div>
+      <div class="ico">🔐</div>
+      <div>
+        <div class="txt"><strong>Login gate + AppContext update</strong> — After Firebase Auth login, check users/{uid} + status. Load company doc. Set companyId in AppContext. Redirect by role. Block unapproved users with clear message.</div>
+        <div class="bar-w"><div class="bar-f" style="width:70%"></div></div>
+        <div style="margin-top:8px;font-size:12px;color:var(--muted)">Deliverable: Only approved users can log in; others see rejection message</div>
+      </div>
+    </div>
+    <div class="sr">
+      <div><div class="lab">Sprint 5</div><div class="day">Days 8–9</div></div>
+      <div class="ico">🏢</div>
+      <div>
+        <div class="txt"><strong>DataContext companyId scoping</strong> — Add companyId to all Firestore queries in DataContext. Update all ActionsContext write functions to stamp companyId on every new doc. Update Firestore rules.</div>
+        <div class="bar-w"><div class="bar-f" style="width:60%"></div></div>
+        <div style="margin-top:8px;font-size:12px;color:var(--muted)">Deliverable: Two separate companies see completely isolated data</div>
+      </div>
+    </div>
+    <div class="sr">
+      <div><div class="lab">Sprint 6</div><div class="day">Days 10–11</div></div>
+      <div class="ico">🛡</div>
+      <div>
+        <div class="txt"><strong>Control Panel — Registration Requests screen + manualApprove/manualReject callables</strong> — List view with live badge count, filter by status, approve/reject buttons calling Cloud Functions, sidebar notification badge.</div>
+        <div class="bar-w"><div class="bar-f" style="width:48%"></div></div>
+        <div style="margin-top:8px;font-size:12px;color:var(--muted)">Deliverable: Super Admin can approve/reject from Control Panel without email</div>
+      </div>
+    </div>
+    <div class="sr">
+      <div><div class="lab">Sprint 7</div><div class="day">Days 12–14</div></div>
+      <div class="ico">🧪</div>
+      <div>
+        <div class="txt"><strong>End-to-end testing + polish</strong> — Register → email arrives → approve → owner sets password → logs in → sees companyId-scoped dashboard. Test token expiry, duplicate email, rejected flow, suspended company block.</div>
+        <div class="bar-w"><div class="bar-f" style="width:30%"></div></div>
+        <div style="margin-top:8px;font-size:12px;color:var(--muted)">Deliverable: Full working system, production-ready</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Summary table -->
+  <div style="margin-top:32px;background:var(--surface);border:1px solid var(--border);border-radius:16px;overflow:hidden;overflow-x:auto">
+    <table class="at">
+      <thead>
+        <tr>
+          <th>Deliverable</th>
+          <th>File(s)</th>
+          <th>Sprint</th>
+          <th>Priority</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>onRegistrationCreated trigger</td><td style="font-family:monospace;font-size:11px">functions/index.js</td><td>1</td><td class="y">Critical</td></tr>
+        <tr><td>SendGrid email to Super Admin</td><td style="font-family:monospace;font-size:11px">functions/index.js</td><td>1</td><td class="y">Critical</td></tr>
+        <tr><td>approveRequest HTTP function</td><td style="font-family:monospace;font-size:11px">functions/index.js</td><td>2</td><td class="y">Critical</td></tr>
+        <tr><td>rejectRequest HTTP function</td><td style="font-family:monospace;font-size:11px">functions/index.js</td><td>2</td><td class="y">Critical</td></tr>
+        <tr><td>RegistrationPage.jsx</td><td style="font-family:monospace;font-size:11px">ms/ms/components/</td><td>3</td><td class="y">Critical</td></tr>
+        <tr><td>RegistrationPending.jsx</td><td style="font-family:monospace;font-size:11px">ms/ms/components/</td><td>3</td><td class="y">Critical</td></tr>
+        <tr><td>ApproveConfirmPage.jsx</td><td style="font-family:monospace;font-size:11px">ms/ms/components/</td><td>3</td><td class="p">High</td></tr>
+        <tr><td>Login gate + companyId loading</td><td style="font-family:monospace;font-size:11px">AppContext.jsx</td><td>4</td><td class="y">Critical</td></tr>
+        <tr><td>companyId on all queries</td><td style="font-family:monospace;font-size:11px">DataContext.jsx</td><td>5</td><td class="y">Critical</td></tr>
+        <tr><td>Firestore security rules</td><td style="font-family:monospace;font-size:11px">firestore.rules</td><td>5</td><td class="y">Critical</td></tr>
+        <tr><td>RegistrationRequests screen</td><td style="font-family:monospace;font-size:11px">control-panel/screens/</td><td>6</td><td class="p">High</td></tr>
+        <tr><td>manualApprove + manualReject callables</td><td style="font-family:monospace;font-size:11px">functions/index.js</td><td>6</td><td class="p">High</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  Built for <strong>QMEX</strong> · SaaS Registration + Approval System · Implementation Plan<br>
+  <span style="margin-top:4px;display:block">Super Admin: balasamy8888@gmail.com · Firebase Project: founder-os-882f1</span>
+</footer>
+
+<script>
+  document.querySelectorAll('nav a').forEach(a=>{
+    a.addEventListener('click',e=>{e.preventDefault();document.querySelector(a.getAttribute('href'))?.scrollIntoView({behavior:'smooth'})});
+  });
+  const secs=document.querySelectorAll('section[id]'),navs=document.querySelectorAll('nav a');
+  new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){navs.forEach(l=>l.classList.remove('on'));const l=document.querySelector(`nav a[href="#${e.target.id}"]`);if(l)l.classList.add('on')}})},{threshold:.25}).observe instanceof Function&&secs.forEach(s=>new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){navs.forEach(l=>l.classList.remove('on'));const l=document.querySelector(`nav a[href="#${e.target.id}"]`);if(l)l.classList.add('on')}})},{threshold:.25}).observe(s));
+</script>
+</body>
+</html>

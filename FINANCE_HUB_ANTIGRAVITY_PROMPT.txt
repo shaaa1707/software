@@ -1,0 +1,464 @@
+============================================================
+  QMEX FINANCE HUB — FULL ANTIGRAVITY BUILD PROMPT
+  Swipe-like Finance Module for QMEX Management System
+============================================================
+
+You are building a comprehensive Finance Hub module for the QMEX Management System — a React 18 + Firebase 11 app for a digital marketing agency. The stack is: React 18.3.1, React Router DOM 7.x, Firebase 11 (Firestore + Auth), Vite 5, react-icons/fi, jsPDF + html2canvas for PDF, recharts for charts. Dark/light theme is handled via CSS variables (--bg, --surface, --border, --text, --text-muted, --accent). All screens use inline styles using these CSS variables.
+
+═══════════════════════════════════════════════════════════
+TASK: Create a NEW file: ms/ms/components/FinanceHub.jsx
+═══════════════════════════════════════════════════════════
+
+This file replaces the old FinanceScreen.jsx (which was a simple income/expense tracker). The new FinanceHub is a full-featured, Swipe-like billing and finance management page with internal sub-navigation.
+
+Also update ms/ms/components/MainApp.jsx:
+- Replace: import FinanceScreen from './FinanceScreen';
+- With:    import FinanceHub from './FinanceHub';
+- In the Routes block find the finance route and change:
+  <Route path="/finance" element={<FinanceScreen finance={finance} onAdd={onAddTransaction} ... />} />
+  to:
+  <Route path="/finance" element={<FinanceHub {...props} currentUser={currentUser} users={users} projects={projects} clients={users.filter(u => u.role === 'client')} isDark={isDark} />} />
+  (pass all relevant props through)
+
+═══════════════════════════════════════════════════════════
+FULL FinanceHub.jsx SPECIFICATION
+═══════════════════════════════════════════════════════════
+
+Props received by FinanceHub:
+  - currentUser, users, projects, isDark
+  - invoices, onCreateInvoice, onUpdateInvoice, onDeleteInvoice
+  - finance (transactions array), onAddTransaction, onUpdateTransaction, onDeleteTransaction
+  - inventory, onCreateInventory, onUpdateInventory
+  - settings (company settings object)
+
+-----------------------------------------------------------
+SECTION 1 — TOP-LEVEL SUB-NAVIGATION (horizontal tab bar)
+-----------------------------------------------------------
+
+The page has a sticky horizontal sub-nav at the top with these tabs. Use a `activeModule` state (default: "sales"):
+
+  [Sales] [Purchases] [Quotations] [Expenses] [Payments] [Customers] [Vendors] [Reports] [Insights]
+
+Style: sticky top bar, scrollable on mobile, tab buttons with active state (accent color underline + bold). Same dark/light theming.
+
+-----------------------------------------------------------
+SECTION 2 — SALES / INVOICES MODULE (activeModule === "sales")
+-----------------------------------------------------------
+
+Layout: Two-pane on desktop (list left, detail/drawer right). On mobile, list is full screen, tap opens detail as slide-up sheet.
+
+LEFT PANE — Invoice List:
+  - Status filter tabs at top: [All] [Draft] [Sent] [Paid] [Overdue] [Cancelled]
+  - Search bar (search by invoice number, client name, amount)
+  - Sort dropdown: Newest / Oldest / Amount High-Low / Amount Low-High
+  - Each invoice card shows:
+      • Invoice # (e.g., INV-0042) — bold
+      • Client name (look up from users array by clientId)
+      • Issue date + Due date
+      • Grand total (₹ formatted with toLocaleString('en-IN'))
+      • Status badge (color-coded): Draft=gray, Sent=blue, Paid=green, Overdue=red, Cancelled=red-muted
+      • Days overdue warning if overdue
+  - "+ New Invoice" button at top right — opens CreateInvoiceDrawer
+  - Clicking a card selects it (highlights) and shows detail in right pane
+
+RIGHT PANE — Invoice Detail Drawer:
+  - Shows full invoice details: header with invoice#, status, dates
+  - Company info (from settings) + client address
+  - Line items table with description, qty, unit price, amount columns
+  - Subtotal, discount row (if any), tax row (GST %), grand total — sticky footer
+  - Action buttons: [Edit] [Send] [Mark Paid] [Download PDF] [Delete]
+  - Status change: clicking "Send" changes status to "sent", "Mark Paid" → "paid", with Firestore update via onUpdateInvoice
+  - "Download PDF" uses jsPDF + html2canvas on a hidden div with the invoice rendered cleanly
+
+CREATE INVOICE DRAWER (slide-in from right, full height):
+  Fields:
+  - Client selector (dropdown from users where role === 'client')
+  - Project selector (optional, dropdown from projects)
+  - Invoice # (auto-incremented, format INV-XXXX, editable)
+  - Issue Date (date input, default today)
+  - Due Date (date input, default +14 days)
+  - PO Number (optional text)
+  - Line Items table (dynamic rows):
+      Each row: Description (text), HSN/SAC code (text, optional), Qty (number), Unit (text: pcs/hrs/etc), Unit Price (₹), Discount % (number), Amount (auto-calculated)
+      [+ Add Item] button adds new row. Trash icon removes row.
+  - Notes / Terms (textarea)
+  - Tax section:
+      CGST % + SGST % fields (for intra-state GST)
+      OR IGST % (for inter-state GST)
+      Toggle between: [Intra-State GST] [Inter-State GST]
+  - Discount (overall % or flat amount, toggle)
+  - Sticky footer: Subtotal / Discount / CGST / SGST (or IGST) / Grand Total
+  - [Save as Draft] [Send Invoice] buttons
+
+  Firestore: save to "invoices" collection with fields:
+    invoiceNumber, clientId, projectId, lineItems[], subtotal, discount, cgst, sgst, igst, grandTotal,
+    status ("draft"/"sent"/"paid"/"overdue"/"cancelled"), issueDate, dueDate, poNumber, notes, createdAt, createdBy
+
+-----------------------------------------------------------
+SECTION 3 — PURCHASES MODULE (activeModule === "purchases")
+-----------------------------------------------------------
+
+Same layout as Sales but for purchase bills from vendors.
+
+List view:
+  - Status tabs: [All] [Draft] [Received] [Paid] [Overdue]
+  - Each card: Bill #, Vendor name, Date, Amount, Status badge
+
+Create Purchase Bill drawer:
+  Fields:
+  - Vendor name (text or select from vendors list)
+  - Bill # (text)
+  - Bill Date, Due Date
+  - Line items (same as invoice)
+  - GST input (CGST/SGST or IGST)
+  - Notes
+  - [Save] button
+
+  Firestore: save to "purchases" collection with same structure as invoices but type="purchase"
+
+-----------------------------------------------------------
+SECTION 4 — QUOTATIONS MODULE (activeModule === "quotations")
+-----------------------------------------------------------
+
+Same as Sales module but for quotations/estimates.
+
+  - Status tabs: [All] [Draft] [Sent] [Accepted] [Rejected] [Expired]
+  - Each card shows: Quote #, Client, Valid Until date, Amount, Status
+
+Create Quotation:
+  - Same form as Create Invoice but with:
+      - "Valid Until" date instead of "Due Date"
+      - Quote # (QT-XXXX format)
+      - No payment terms
+  - [Convert to Invoice] button on accepted quotations — copies data into a new invoice
+
+  Firestore: save to "quotations" collection
+
+  Detail view action buttons: [Edit] [Send] [Mark Accepted] [Mark Rejected] [Convert to Invoice] [Download PDF]
+
+-----------------------------------------------------------
+SECTION 5 — EXPENSES MODULE (activeModule === "expenses")
+-----------------------------------------------------------
+
+List view with cards:
+  - Filter tabs: [All] [Pending Approval] [Approved] [Rejected]
+  - Filter by Category dropdown: Travel, Software, Marketing, Office, Salaries, Utilities, Other
+  - Date range filter
+  - Each expense card: category icon + name, description, amount, date, submitted by, status badge
+  - Total bar at top: Total This Month / Approved / Pending
+
+Create Expense:
+  - Category (dropdown)
+  - Description (text)
+  - Amount (₹)
+  - Date
+  - Vendor/Payee name
+  - Payment method: Cash / Bank Transfer / Credit Card / UPI
+  - Receipt upload (store URL or base64 note — keep simple)
+  - Notes
+  - Admin can approve/reject; non-admin can only view own + submit new
+
+  Firestore: save to "expenses" collection with fields:
+    category, description, amount, date, vendor, paymentMethod, status ("pending"/"approved"/"rejected"),
+    submittedBy (userId), approvedBy, createdAt, notes
+
+-----------------------------------------------------------
+SECTION 6 — PAYMENTS MODULE (activeModule === "payments")
+-----------------------------------------------------------
+
+Timeline / ledger view of all money received.
+
+  - Filter: [All] [This Week] [This Month] [This Quarter] [This Year]
+  - Group by date (show date headers like "Today", "Yesterday", "March 15, 2026")
+  - Each payment entry:
+      • Payment mode icon (💳 Card / 🏦 Bank / 💵 Cash / 📱 UPI)
+      • Amount received (large, green, ₹ formatted)
+      • Client name + Invoice # it applies to
+      • Payment date + Reference/UTR number
+  - Summary cards at top: Total Received / Outstanding / Overdue
+
+Record Payment button (for admin):
+  - Select Invoice (dropdown of sent/overdue invoices)
+  - Amount Received
+  - Payment Date
+  - Payment Mode: Cash / Bank Transfer / UPI / Cheque / Card
+  - Reference/UTR number
+  - Notes
+  - On save: record payment in "payments" collection AND update invoice status to "paid" (or "partial") via onUpdateInvoice
+
+  Firestore: "payments" collection with fields:
+    invoiceId, clientId, amount, paymentDate, paymentMode, reference, notes, recordedBy, createdAt
+
+-----------------------------------------------------------
+SECTION 7 — CUSTOMERS MODULE (activeModule === "customers")
+-----------------------------------------------------------
+
+Customer ledger and management.
+
+List view:
+  - Search bar
+  - Each customer card (from users where role === 'client'):
+      • Avatar (initials circle)
+      • Name, email, phone
+      • Total billed / Total paid / Outstanding balance
+      • Last invoice date
+      • [View Ledger] button
+
+Customer Ledger view (slide-in or replace list):
+  - Customer header: name, email, phone, address
+  - Summary: Total Invoiced / Total Paid / Outstanding
+  - Transaction timeline: all invoices + payments for this customer
+      Each row: type (invoice/payment), date, invoice#, amount, status
+  - [New Invoice for this Customer] quick button
+
+  Data: compute from invoices array filtered by clientId + payments array filtered by clientId
+
+-----------------------------------------------------------
+SECTION 8 — VENDORS MODULE (activeModule === "vendors")
+-----------------------------------------------------------
+
+Vendor directory + purchase ledger.
+
+List view:
+  - Search + filter
+  - Each vendor card:
+      • Name, email, phone, GST number
+      • Total purchases / Total paid / Outstanding
+      • [View Ledger] button
+
+Add Vendor drawer:
+  - Name, Email, Phone, GST Number, Address, Payment Terms, Notes
+
+  Firestore: "vendors" collection with fields: name, email, phone, gstNumber, address, paymentTerms, notes, createdAt
+
+  Vendor Ledger: all purchases filtered by vendorId
+
+-----------------------------------------------------------
+SECTION 9 — GST REPORTS MODULE (activeModule === "reports")
+-----------------------------------------------------------
+
+Tab bar within Reports: [GSTR-1] [GSTR-3B] [TDS Summary] [Profit & Loss] [Balance Sheet]
+
+GSTR-1:
+  - Month/Year selector
+  - Table: B2B Invoices with columns: GSTIN, Invoice#, Date, Taxable Value, CGST, SGST, IGST, Total
+  - Summary: Total Taxable / Total CGST / Total SGST / Total IGST / Total Tax
+  - [Export CSV] button (generates CSV string, downloads via anchor tag)
+
+GSTR-3B:
+  - Month/Year selector
+  - Summary boxes: Outward Taxable Supplies / Input Tax Credit (from purchases) / Net Tax Payable
+  - Table with GST rate buckets: 0% / 5% / 12% / 18% / 28%
+
+TDS Summary:
+  - List of TDS-deducted payments grouped by vendor
+  - Total TDS deducted this FY
+
+Profit & Loss:
+  - Date range selector
+  - Revenue: sum of paid invoices in period
+  - Expenses: sum of approved expenses in period
+  - Gross Profit, Net Profit rows
+  - Simple bar chart (recharts BarChart) showing monthly revenue vs expenses
+
+Balance Sheet (simplified):
+  - Assets: Cash/Bank + Accounts Receivable (outstanding invoices)
+  - Liabilities: Accounts Payable (outstanding purchases)
+  - Equity: Net Profit
+
+-----------------------------------------------------------
+SECTION 10 — ANALYTICS / INSIGHTS MODULE (activeModule === "insights")
+-----------------------------------------------------------
+
+Dashboard with charts (all using recharts — ResponsiveContainer):
+
+Row 1 — KPI Cards:
+  • Total Revenue (this month) — green
+  • Total Expenses (this month) — red
+  • Net Profit — blue
+  • Outstanding (unpaid invoices) — amber
+  • Total Invoices — purple
+  • Overdue — red
+
+Row 2 — Charts:
+  • Revenue vs Expenses Bar Chart (last 6 months) — recharts BarChart
+  • Invoice Status Pie Chart (Draft/Sent/Paid/Overdue) — recharts PieChart
+
+Row 3:
+  • Top 5 Clients by Revenue (horizontal bar chart or ranked list with progress bars)
+  • Expense Breakdown by Category (donut chart)
+
+Row 4:
+  • Recent Activity feed (last 10 invoices/payments with timestamps)
+  • Monthly Growth % vs last month (calculated from invoices)
+
+All data derived from: invoices array + finance/expenses arrays (no extra Firestore reads needed — use props).
+
+-----------------------------------------------------------
+SECTION 11 — FIRESTORE BACKEND INTEGRATION
+-----------------------------------------------------------
+
+The following Firestore collections must be read/written:
+
+  "invoices"   → existing, managed via onCreateInvoice / onUpdateInvoice / onDeleteInvoice props
+  "purchases"  → new — add CRUD functions in App.jsx and pass as props:
+                   onCreatePurchase, onUpdatePurchase, onDeletePurchase
+                   Listen with onSnapshot in App.jsx, pass as `purchases` prop
+  "quotations" → new — add CRUD functions in App.jsx and pass as props:
+                   onCreateQuotation, onUpdateQuotation, onDeleteQuotation
+                   Listen with onSnapshot, pass as `quotations` prop
+  "expenses"   → new — add CRUD functions in App.jsx and pass as props:
+                   onCreateExpense, onUpdateExpense, onDeleteExpense, onApproveExpense
+                   Listen with onSnapshot, pass as `expenses` prop
+  "payments"   → new — add CRUD functions in App.jsx and pass as props:
+                   onRecordPayment, onDeletePayment
+                   Listen with onSnapshot, pass as `payments` prop
+  "vendors"    → new — add CRUD functions in App.jsx and pass as props:
+                   onCreateVendor, onUpdateVendor, onDeleteVendor
+                   Listen with onSnapshot, pass as `vendors` prop
+
+In App.jsx, for each new collection add:
+  1. useState hook: const [purchases, setPurchases] = useState([]);
+  2. useEffect with onSnapshot listener (same pattern as invoices):
+     const q = collection(db, "purchases");
+     const unsub = onSnapshot(q, snap => setPurchases(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
+     return unsub;
+  3. CRUD functions:
+     const onCreatePurchase = async (data) => { await addDoc(collection(db, "purchases"), { ...data, createdAt: new Date().toISOString() }); };
+     const onUpdatePurchase = async (id, data) => { await updateDoc(doc(db, "purchases", id), data); };
+     const onDeletePurchase = async (id) => { await deleteDoc(doc(db, "purchases", id)); };
+     (same pattern for quotations, expenses, payments, vendors)
+  4. Pass all as props to MainApp and then to FinanceHub route
+
+In MainApp.jsx, add to FinanceHub route's props:
+  purchases, onCreatePurchase, onUpdatePurchase, onDeletePurchase,
+  quotations, onCreateQuotation, onUpdateQuotation, onDeleteQuotation,
+  expenses, onCreateExpense, onUpdateExpense, onDeleteExpense, onApproveExpense,
+  payments, onRecordPayment, onDeletePayment,
+  vendors, onCreateVendor, onUpdateVendor, onDeleteVendor
+
+-----------------------------------------------------------
+SECTION 12 — STYLING RULES
+-----------------------------------------------------------
+
+1. Use CSS variables exclusively: var(--bg), var(--surface), var(--border), var(--text), var(--text-muted), var(--accent)
+2. ₹ currency: always format as: `₹${amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+3. Status badges: inline style with background + color from STATUS_MAP object
+4. Drawer/slide-in panels: position fixed, right: 0, top: 0, height: 100vh, width: min(480px, 100vw), box-shadow left, z-index 500, overflow-y auto
+5. Overlay backdrop: position fixed, inset 0, background rgba(0,0,0,0.5), z-index 499
+6. Sub-nav tab bar: display flex, gap 4px, padding 0 0 16px 0, border-bottom 2px solid var(--border), overflowX auto, whiteSpace nowrap
+7. Active tab: border-bottom 2px solid var(--accent), color var(--accent), fontWeight 800
+8. All modals/drawers have animation: slideIn 0.2s ease (use CSS keyframes in a <style> tag at top of component or inline animation)
+9. Cards: background var(--surface), border 1px solid var(--border), borderRadius 16px, padding 20px
+10. Hover effects on list items: background var(--surface) with 0.05 opacity overlay
+11. Mobile responsive: use window.innerWidth < 768 checks for layout switching (list-only vs detail-only on mobile)
+12. The sticky top sub-nav should have background var(--bg), z-index 100, padding 16px 0 0 0
+
+-----------------------------------------------------------
+SECTION 13 — COMPLETE COMPONENT STRUCTURE
+-----------------------------------------------------------
+
+FinanceHub.jsx internal structure:
+
+export default function FinanceHub(props) {
+  const [activeModule, setActiveModule] = useState("sales");
+  // ...
+
+  return (
+    <div style={{ animation: "fade-in 0.3s ease" }}>
+      {/* Page title */}
+      <div style={{ marginBottom: 8 }}>
+        <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 1, color: "var(--accent)", textTransform: "uppercase", marginBottom: 6 }}>Finance</div>
+        <h1 style={{ fontSize: 28, fontWeight: 900, margin: 0 }}>Finance Hub</h1>
+      </div>
+
+      {/* Sub-nav */}
+      <SubNav activeModule={activeModule} setActiveModule={setActiveModule} />
+
+      {/* Module renderer */}
+      {activeModule === "sales" && <SalesModule {...salesProps} />}
+      {activeModule === "purchases" && <PurchasesModule {...purchasesProps} />}
+      {activeModule === "quotations" && <QuotationsModule {...quotationsProps} />}
+      {activeModule === "expenses" && <ExpensesModule {...expensesProps} />}
+      {activeModule === "payments" && <PaymentsModule {...paymentsProps} />}
+      {activeModule === "customers" && <CustomersModule {...customersProps} />}
+      {activeModule === "vendors" && <VendorsModule {...vendorsProps} />}
+      {activeModule === "reports" && <ReportsModule {...reportsProps} />}
+      {activeModule === "insights" && <InsightsModule {...insightsProps} />}
+    </div>
+  );
+}
+
+All sub-module components defined in the SAME FILE (FinanceHub.jsx) — no separate files needed.
+
+-----------------------------------------------------------
+SECTION 14 — PDF GENERATION
+-----------------------------------------------------------
+
+For invoices and quotations, implement a generatePDF function using jsPDF + html2canvas:
+
+const generatePDF = async (invoice, clientInfo, companyInfo) => {
+  const el = document.getElementById("invoice-print-area");
+  // Render a hidden div with full invoice layout
+  // Use html2canvas to capture it
+  // Use jsPDF to add the image and save
+  // File name: `${invoice.invoiceNumber}.pdf`
+};
+
+The hidden print div (#invoice-print-area) should render with white background, black text, company logo placeholder, client address block, line items table with borders, and totals section. Style it for A4 (794px wide).
+
+-----------------------------------------------------------
+SECTION 15 — IMPORTANT NOTES
+-----------------------------------------------------------
+
+1. DO NOT break any existing functionality. The old FinanceScreen handled basic income/expense — the new `onAddTransaction` prop still works through InsightsModule showing finance[] data.
+
+2. Keep the component tree within FinanceHub.jsx (single file). It can be long — that is fine.
+
+3. The existing InvoiceScreen.jsx (at /invoices route) can remain as-is — FinanceHub has its own invoice management under /finance. Both can coexist.
+
+4. For the purchases/quotations/expenses/payments/vendors collections — if the App.jsx onSnapshot listeners do not exist yet, create them. Follow the exact same pattern as the existing invoices listener in App.jsx.
+
+5. Access control: Only admin and team_leader roles can Create/Edit/Delete invoices, purchases, quotations, approve expenses. Regular users (role === 'user') can only view the Finance Hub in read-only mode, and can submit expenses. Check: `const canEdit = currentUser?.role === 'admin' || currentUser?.role === 'team_leader';`
+
+6. When computing invoice totals for GST:
+   - subtotal = sum of (qty * unitPrice * (1 - discount/100)) for all line items
+   - cgstAmount = subtotal * cgst / 100
+   - sgstAmount = subtotal * sgst / 100
+   - igstAmount = subtotal * igst / 100
+   - grandTotal = subtotal + cgstAmount + sgstAmount + igstAmount - overallDiscount
+
+7. Financial year for GST reports: April to March. Current FY: if month >= 4, FY is currentYear-nextYear, else previousYear-currentYear.
+
+8. GSTR-1 export CSV format:
+   GSTIN of Recipient, Invoice Number, Invoice Date, Invoice Value, Place of Supply, Rate, Taxable Value, CGST, SGST, IGST
+
+9. All date displays: use new Date(dateString).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+
+10. The sub-nav modules list:
+    const MODULES = [
+      { id: "sales", label: "Sales", icon: "🧾" },
+      { id: "purchases", label: "Purchases", icon: "🛒" },
+      { id: "quotations", label: "Quotations", icon: "📋" },
+      { id: "expenses", label: "Expenses", icon: "💸" },
+      { id: "payments", label: "Payments", icon: "💳" },
+      { id: "customers", label: "Customers", icon: "👥" },
+      { id: "vendors", label: "Vendors", icon: "🏭" },
+      { id: "reports", label: "Reports", icon: "📊" },
+      { id: "insights", label: "Insights", icon: "✨" },
+    ];
+
+============================================================
+FILES TO CREATE / MODIFY:
+============================================================
+
+CREATE:
+  ms/ms/components/FinanceHub.jsx     ← main new file (all modules in one file)
+
+MODIFY:
+  ms/ms/components/MainApp.jsx        ← update import + route
+  ms/ms/App.jsx                       ← add 5 new collection listeners + CRUD functions + pass as props
+
+============================================================
+END OF PROMPT
+============================================================

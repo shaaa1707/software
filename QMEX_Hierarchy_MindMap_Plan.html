@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>QMEX — Hierarchy & Profile Mind Map Plan</title>
+<style>
+  :root {
+    --bg: #0a0a12;
+    --surface: #12121e;
+    --card: #1a1a2e;
+    --border: #2a2a45;
+    --text: #e8e8f0;
+    --muted: #7878a0;
+    --owner: #f59e0b;
+    --admin: #8b5cf6;
+    --leader: #3b82f6;
+    --employee: #10b981;
+    --client: #f43f5e;
+    --accent: #a78bfa;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; line-height: 1.6; }
+
+  /* NAV */
+  nav { background: var(--surface); border-bottom: 1px solid var(--border); padding: 16px 40px; display: flex; align-items: center; gap: 16px; position: sticky; top: 0; z-index: 100; }
+  .logo { font-size: 22px; font-weight: 900; background: linear-gradient(135deg, #f59e0b, #a78bfa); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .subtitle { font-size: 13px; color: var(--muted); }
+  .nav-pills { margin-left: auto; display: flex; gap: 8px; }
+  .pill { padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 700; cursor: pointer; border: 1px solid var(--border); background: transparent; color: var(--muted); transition: all 0.2s; }
+  .pill:hover, .pill.active { border-color: var(--accent); color: var(--accent); background: rgba(167,139,250,0.1); }
+
+  /* HERO */
+  .hero { padding: 60px 40px 40px; text-align: center; }
+  .hero h1 { font-size: 48px; font-weight: 900; letter-spacing: -1px; }
+  .hero h1 span { background: linear-gradient(135deg, #f59e0b, #a78bfa, #3b82f6); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .hero p { color: var(--muted); font-size: 18px; margin-top: 12px; max-width: 600px; margin-left: auto; margin-right: auto; }
+
+  /* SECTION */
+  section { padding: 40px 40px; max-width: 1400px; margin: 0 auto; }
+  .section-title { font-size: 28px; font-weight: 900; margin-bottom: 8px; }
+  .section-sub { color: var(--muted); font-size: 15px; margin-bottom: 32px; }
+
+  /* HIERARCHY TREE */
+  .tree { display: flex; flex-direction: column; align-items: center; gap: 0; }
+  .tree-level { display: flex; gap: 20px; justify-content: center; position: relative; margin-bottom: 0; }
+  .tree-node { border-radius: 16px; padding: 18px 28px; font-weight: 800; font-size: 15px; text-align: center; min-width: 160px; position: relative; cursor: pointer; transition: transform 0.2s; }
+  .tree-node:hover { transform: scale(1.05); }
+  .tree-connector { width: 2px; height: 32px; margin: 0 auto; }
+  .tree-h-line { height: 2px; position: absolute; top: 0; }
+
+  .node-owner { background: linear-gradient(135deg, rgba(245,158,11,0.2), rgba(245,158,11,0.05)); border: 2px solid var(--owner); color: var(--owner); }
+  .node-admin { background: linear-gradient(135deg, rgba(139,92,246,0.2), rgba(139,92,246,0.05)); border: 2px solid var(--admin); color: var(--admin); }
+  .node-leader { background: linear-gradient(135deg, rgba(59,130,246,0.2), rgba(59,130,246,0.05)); border: 2px solid var(--leader); color: var(--leader); }
+  .node-employee { background: linear-gradient(135deg, rgba(16,185,129,0.2), rgba(16,185,129,0.05)); border: 2px solid var(--employee); color: var(--employee); }
+  .node-client { background: linear-gradient(135deg, rgba(244,63,94,0.2), rgba(244,63,94,0.05)); border: 2px solid var(--client); color: var(--client); }
+
+  /* SVG HIERARCHY */
+  .hierarchy-svg-wrap { background: var(--card); border-radius: 24px; border: 1px solid var(--border); padding: 40px; overflow: auto; }
+
+  /* ROLE CARDS */
+  .role-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+  .role-card { background: var(--card); border-radius: 20px; border: 1px solid var(--border); padding: 24px; transition: transform 0.2s; }
+  .role-card:hover { transform: translateY(-4px); }
+  .role-badge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 800; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .role-card h3 { font-size: 18px; font-weight: 800; margin-bottom: 8px; }
+  .role-card p { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+  .fields-list { display: flex; flex-direction: column; gap: 6px; }
+  .field-item { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 6px 10px; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid var(--border); }
+  .field-icon { font-size: 14px; width: 20px; text-align: center; }
+
+  /* MINDMAP PROFILE */
+  .profile-plan-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  @media (max-width: 900px) { .profile-plan-grid { grid-template-columns: 1fr; } }
+  .profile-card { background: var(--card); border-radius: 20px; border: 1px solid var(--border); padding: 28px; }
+  .profile-card h3 { font-size: 20px; font-weight: 900; margin-bottom: 4px; }
+  .profile-card .sub { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
+  .mindmap-nodes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mn { padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 700; border: 1px solid; }
+  .mn-center { padding: 10px 20px; border-radius: 12px; font-size: 14px; font-weight: 900; width: 100%; text-align: center; margin-bottom: 8px; }
+  .mn-core { border-color: #3b82f6; color: #3b82f6; background: rgba(59,130,246,0.08); }
+  .mn-data { border-color: #10b981; color: #10b981; background: rgba(16,185,129,0.08); }
+  .mn-action { border-color: #f59e0b; color: #f59e0b; background: rgba(245,158,11,0.08); }
+  .mn-link { border-color: #a78bfa; color: #a78bfa; background: rgba(167,139,250,0.08); }
+  .mn-stat { border-color: #f43f5e; color: #f43f5e; background: rgba(244,63,94,0.08); }
+
+  /* ALGORITHM STEPS */
+  .algo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+  .algo-card { background: var(--card); border-radius: 20px; border: 1px solid var(--border); padding: 24px; }
+  .step-num { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 16px; margin-bottom: 16px; }
+  .algo-card h4 { font-size: 16px; font-weight: 800; margin-bottom: 8px; }
+  .algo-card p { font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+  .code-snippet { background: #0d0d1a; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; font-family: 'Fira Code', 'Courier New', monospace; font-size: 11px; color: #a78bfa; line-height: 1.7; overflow-x: auto; }
+
+  /* DATA MODEL */
+  .model-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+  .model-card { background: var(--card); border-radius: 20px; border: 1px solid var(--border); padding: 24px; }
+  .model-card h4 { font-size: 15px; font-weight: 800; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .model-field { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.04); font-size: 12px; }
+  .model-field:last-child { border-bottom: none; }
+  .field-name { color: #a78bfa; font-weight: 700; font-family: monospace; }
+  .field-type { color: var(--muted); font-size: 11px; }
+  .field-key { color: var(--owner); font-size: 10px; font-weight: 800; padding: 2px 6px; background: rgba(245,158,11,0.1); border-radius: 4px; }
+
+  /* SCREENS PLAN */
+  .screen-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
+  .screen-card { background: var(--card); border-radius: 20px; border: 1px solid var(--border); padding: 24px; }
+  .screen-card h4 { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+  .screen-card .path { font-family: monospace; font-size: 12px; color: #10b981; margin-bottom: 14px; }
+  .section-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+  .section-list li { font-size: 13px; color: var(--muted); display: flex; align-items: flex-start; gap: 8px; }
+  .section-list li::before { content: "→"; color: var(--accent); flex-shrink: 0; }
+
+  /* SPRINT PLAN */
+  .sprint-timeline { display: flex; flex-direction: column; gap: 0; }
+  .sprint-row { display: grid; grid-template-columns: 120px 1fr; gap: 24px; position: relative; }
+  .sprint-row::before { content: ''; position: absolute; left: 60px; top: 40px; bottom: -20px; width: 2px; background: var(--border); }
+  .sprint-row:last-child::before { display: none; }
+  .sprint-label { padding-top: 12px; text-align: right; }
+  .sprint-num { font-size: 11px; font-weight: 900; color: var(--accent); text-transform: uppercase; letter-spacing: 1px; }
+  .sprint-weeks { font-size: 11px; color: var(--muted); }
+  .sprint-dot { width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--accent); background: var(--bg); position: absolute; left: 54px; top: 16px; }
+  .sprint-content { background: var(--card); border-radius: 16px; border: 1px solid var(--border); padding: 20px; margin-bottom: 20px; margin-left: 20px; }
+  .sprint-content h4 { font-size: 15px; font-weight: 800; margin-bottom: 8px; }
+  .sprint-items { display: flex; flex-wrap: wrap; gap: 6px; }
+  .sprint-item { font-size: 12px; padding: 4px 10px; border-radius: 6px; font-weight: 600; }
+
+  /* DIVIDER */
+  .divider { border: none; border-top: 1px solid var(--border); margin: 0 40px; }
+
+  /* SCROLLBAR */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  /* TAG */
+  .tag { display: inline-block; padding: 3px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; margin-right: 4px; margin-bottom: 4px; }
+
+  /* big SVG tree */
+  svg text { font-family: 'Segoe UI', system-ui, sans-serif; }
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <div class="logo">QMEX</div>
+  <div class="subtitle">Hierarchy & Profile Mind Map — Master Plan</div>
+  <div class="nav-pills">
+    <a class="pill" href="#hierarchy">Hierarchy</a>
+    <a class="pill" href="#datamodel">Data Model</a>
+    <a class="pill" href="#profiles">Profiles</a>
+    <a class="pill" href="#mindmaps">Mind Maps</a>
+    <a class="pill" href="#screens">Screens</a>
+    <a class="pill" href="#algorithm">Algorithm</a>
+    <a class="pill" href="#sprint">Sprint Plan</a>
+  </div>
+</nav>
+
+<!-- HERO -->
+<div class="hero">
+  <h1>The <span>Complete Hierarchy</span><br/>& Profile Mind Map Plan</h1>
+  <p>Every user — Owner, Admin, Team Leader, Employee, Client — under one unified tree. Every profile tells the full story.</p>
+</div>
+
+<!-- ─── SECTION 1: HIERARCHY ─── -->
+<section id="hierarchy">
+  <div class="section-title">1. The Full Hierarchy</div>
+  <div class="section-sub">One owner rules all. Every user traces a path back to the Owner via ownerId → adminId → teamLeaderId.</div>
+
+  <div class="hierarchy-svg-wrap">
+    <svg viewBox="0 0 1200 600" width="100%" style="min-width:900px">
+      <!-- OWNER -->
+      <rect x="480" y="20" width="240" height="70" rx="14" fill="rgba(245,158,11,0.15)" stroke="#f59e0b" stroke-width="2"/>
+      <text x="600" y="52" text-anchor="middle" fill="#f59e0b" font-size="11" font-weight="900" letter-spacing="2">OWNER</text>
+      <text x="600" y="70" text-anchor="middle" fill="#f59e0b" font-size="16" font-weight="900">👑 Owner</text>
+      <text x="600" y="84" text-anchor="middle" fill="rgba(245,158,11,0.6)" font-size="10">Global visibility · All data · All branches</text>
+
+      <!-- connector owner → admins -->
+      <line x1="600" y1="90" x2="600" y2="115" stroke="#2a2a45" stroke-width="2"/>
+      <line x1="200" y1="115" x2="1000" y2="115" stroke="#2a2a45" stroke-width="2"/>
+      <line x1="200" y1="115" x2="200" y2="140" stroke="#2a2a45" stroke-width="2"/>
+      <line x1="600" y1="115" x2="600" y2="140" stroke="#2a2a45" stroke-width="2"/>
+      <line x1="1000" y1="115" x2="1000" y2="140" stroke="#2a2a45" stroke-width="2"/>
+
+      <!-- ADMIN 1 -->
+      <rect x="80" y="140" width="240" height="70" rx="14" fill="rgba(139,92,246,0.15)" stroke="#8b5cf6" stroke-width="2"/>
+      <text x="200" y="167" text-anchor="middle" fill="#8b5cf6" font-size="10" font-weight="900" letter-spacing="1.5">ADMIN</text>
+      <text x="200" y="186" text-anchor="middle" fill="#8b5cf6" font-size="15" font-weight="900">🏢 Admin (Branch A)</text>
+      <text x="200" y="200" text-anchor="middle" fill="rgba(139,92,246,0.6)" font-size="10">Branch scope · Manages team + clients</text>
+
+      <!-- ADMIN 2 (owner self) -->
+      <rect x="480" y="140" width="240" height="70" rx="14" fill="rgba(139,92,246,0.15)" stroke="#8b5cf6" stroke-width="2"/>
+      <text x="600" y="167" text-anchor="middle" fill="#8b5cf6" font-size="10" font-weight="900" letter-spacing="1.5">ADMIN</text>
+      <text x="600" y="186" text-anchor="middle" fill="#8b5cf6" font-size="15" font-weight="900">🏢 Admin (Branch B)</text>
+      <text x="600" y="200" text-anchor="middle" fill="rgba(139,92,246,0.6)" font-size="10">Separate branch · Own team</text>
+
+      <!-- CLIENT (under owner direct) -->
+      <rect x="880" y="140" width="240" height="70" rx="14" fill="rgba(244,63,94,0.15)" stroke="#f43f5e" stroke-width="2"/>
+      <text x="1000" y="167" text-anchor="middle" fill="#f43f5e" font-size="10" font-weight="900" letter-spacing="1.5">CLIENT</text>
+      <text x="1000" y="186" text-anchor="middle" fill="#f43f5e" font-size="15" font-weight="900">🤝 Client (Global)</text>
+      <text x="1000" y="200" text-anchor="middle" fill="rgba(244,63,94,0.6)" font-size="10">Portal access · Projects · Invoices</text>
+
+      <!-- connector admin1 → team leaders -->
+      <line x1="200" y1="210" x2="200" y2="235" stroke="#2a2a45" stroke-width="2"/>
+      <line x1="80" y1="235" x2="320" y2="235" stroke="#2a2a45" stroke-width="2"/>
+      <line x1="80" y1="235" x2="80" y2="260" stroke="#2a2a45" stroke-width="2"/>
+      <line x1="320" y1="235" x2="320" y2="260" stroke="#2a2a45" stroke-width="2"/>
+
+      <!-- TEAM LEADER 1 -->
+      <rect x="10" y="260" width="200" height="65" rx="12" fill="rgba(59,130,246,0.15)" stroke="#3b82f6" stroke-width="2"/>
+      <text x="110" y="284" text-anchor="middle" fill="#3b82f6" font-size="9" font-weight="900" letter-spacing="1.5">TEAM LEADER</text>
+      <text x="110" y="302" text-anchor="middle" fill="#3b82f6" font-size="13" font-weight="900">🧑‍💼 Leader A</text>
+      <text x="110" y="316" text-anchor="middle" fill="rgba(59,130,246,0.6)" font-size="10">Design Team</text>
+
+      <!-- TEAM LEADER 2 -->
+      <rect x="230" y="260" width="200" height="65" rx="12" fill="rgba(59,130,246,0.15)" stroke="#3b82f6" stroke-width="2"/>
+      <text x="330" y="284" text-anchor="middle" fill="#3b82f6" font-size="9" font-weight="900" letter-spacing="1.5">TEAM LEADER</text>
+      <text x="330" y="302" text-anchor="middle" fill="#3b82f6" font-size="13" font-weight="900">🧑‍💼 Leader B</text>
+      <text x="330" y="316" text-anchor="middle" fill="rgba(59,130,246,0.6)" font-size="10">Dev Team</text>
+
+      <!-- connector TL1 → employees -->
+      <line x1="110" y1="325" x2="110" y2="350" stroke="#2a2a45" stroke-width="2"/>
+      <line x1="30" y1="350" x2="190" y2="350" stroke="#2a2a45" stroke-width="2"/>
+      <line x1="30" y1="350" x2="30" y2="375" stroke="#2a2a45" stroke-width="2"/>
+      <line x1="190" y1="350" x2="190" y2="375" stroke="#2a2a45" stroke-width="2"/>
+
+      <!-- EMPLOYEES under TL1 -->
+      <rect x="0" y="375" width="120" height="55" rx="10" fill="rgba(16,185,129,0.15)" stroke="#10b981" stroke-width="1.5"/>
+      <text x="60" y="398" text-anchor="middle" fill="#10b981" font-size="9" font-weight="900">EMPLOYEE</text>
+      <text x="60" y="415" text-anchor="middle" fill="#10b981" font-size="12" font-weight="800">👤 Emp 1</text>
+      <text x="60" y="427" text-anchor="middle" fill="rgba(16,185,129,0.6)" font-size="9">Designer</text>
+
+      <rect x="130" y="375" width="120" height="55" rx="10" fill="rgba(16,185,129,0.15)" stroke="#10b981" stroke-width="1.5"/>
+      <text x="190" y="398" text-anchor="middle" fill="#10b981" font-size="9" font-weight="900">EMPLOYEE</text>
+      <text x="190" y="415" text-anchor="middle" fill="#10b981" font-size="12" font-weight="800">👤 Emp 2</text>
+      <text x="190" y="427" text-anchor="middle" fill="rgba(16,185,129,0.6)" font-size="9">Designer</text>
+
+      <!-- connector TL2 → employees -->
+      <line x1="330" y1="325" x2="330" y2="375" stroke="#2a2a45" stroke-width="2"/>
+      <rect x="270" y="375" width="120" height="55" rx="10" fill="rgba(16,185,129,0.15)" stroke="#10b981" stroke-width="1.5"/>
+      <text x="330" y="398" text-anchor="middle" fill="#10b981" font-size="9" font-weight="900">EMPLOYEE</text>
+      <text x="330" y="415" text-anchor="middle" fill="#10b981" font-size="12" font-weight="800">👤 Emp 3</text>
+      <text x="330" y="427" text-anchor="middle" fill="rgba(16,185,129,0.6)" font-size="9">Developer</text>
+
+      <!-- CLIENT under admin1 directly -->
+      <line x1="200" y1="210" x2="200" y2="240" stroke="#2a2a45" stroke-width="1" stroke-dasharray="4"/>
+      <rect x="450" y="260" width="160" height="55" rx="10" fill="rgba(244,63,94,0.1)" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="4"/>
+      <text x="530" y="284" text-anchor="middle" fill="#f43f5e" font-size="9" font-weight="900">CLIENT</text>
+      <text x="530" y="302" text-anchor="middle" fill="#f43f5e" font-size="12" font-weight="800">🤝 Client X</text>
+      <text x="530" y="314" text-anchor="middle" fill="rgba(244,63,94,0.6)" font-size="9">Branch A scope</text>
+
+      <!-- legend -->
+      <rect x="650" y="260" width="520" height="310" rx="16" fill="rgba(255,255,255,0.02)" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+      <text x="910" y="290" text-anchor="middle" fill="rgba(255,255,255,0.4)" font-size="11" font-weight="900" letter-spacing="2">FIRESTORE FIELDS ON EACH USER DOCUMENT</text>
+
+      <!-- owner fields -->
+      <rect x="670" y="305" width="220" height="110" rx="10" fill="rgba(245,158,11,0.05)" stroke="rgba(245,158,11,0.2)" stroke-width="1"/>
+      <text x="780" y="325" text-anchor="middle" fill="#f59e0b" font-size="11" font-weight="900">owner doc</text>
+      <text x="780" y="345" text-anchor="middle" fill="#a78bfa" font-size="10" font-family="monospace">id: "owner_uid"</text>
+      <text x="780" y="360" text-anchor="middle" fill="#a78bfa" font-size="10" font-family="monospace">role: "owner"</text>
+      <text x="780" y="375" text-anchor="middle" fill="#a78bfa" font-size="10" font-family="monospace">ownerId: "owner_uid"</text>
+      <text x="780" y="390" text-anchor="middle" fill="#a78bfa" font-size="10" font-family="monospace">adminId: "owner_uid"</text>
+      <text x="780" y="405" text-anchor="middle" fill="#64748b" font-size="10" font-family="monospace">// self-references</text>
+
+      <!-- admin fields -->
+      <rect x="910" y="305" width="240" height="125" rx="10" fill="rgba(139,92,246,0.05)" stroke="rgba(139,92,246,0.2)" stroke-width="1"/>
+      <text x="1030" y="325" text-anchor="middle" fill="#8b5cf6" font-size="11" font-weight="900">admin doc</text>
+      <text x="1030" y="345" text-anchor="middle" fill="#a78bfa" font-size="10" font-family="monospace">role: "admin"</text>
+      <text x="1030" y="360" text-anchor="middle" fill="#a78bfa" font-size="10" font-family="monospace">adminId: "self_uid"</text>
+      <text x="1030" y="375" text-anchor="middle" fill="#a78bfa" font-size="10" font-family="monospace">ownerId: "owner_uid"</text>
+      <text x="1030" y="390" text-anchor="middle" fill="#a78bfa" font-size="10" font-family="monospace">branchId: "branch_id"</text>
+      <text x="1030" y="410" text-anchor="middle" fill="#64748b" font-size="10" font-family="monospace">// hired by owner</text>
+
+      <!-- employee fields -->
+      <rect x="670" y="430" width="220" height="125" rx="10" fill="rgba(16,185,129,0.05)" stroke="rgba(16,185,129,0.2)" stroke-width="1"/>
+      <text x="780" y="450" text-anchor="middle" fill="#10b981" font-size="11" font-weight="900">employee doc</text>
+      <text x="780" y="470" text-anchor="middle" fill="#a78bfa" font-size="10" font-family="monospace">role: "employee"</text>
+      <text x="780" y="485" text-anchor="middle" fill="#a78bfa" font-size="10" font-family="monospace">adminId: "admin_uid"</text>
+      <text x="780" y="500" text-anchor="middle" fill="#a78bfa" font-size="10" font-family="monospace">ownerId: "owner_uid"</text>
+      <text x="780" y="515" text-anchor="middle" fill="#a78bfa" font-size="10" font-family="monospace">teamLeaderId: "tl_uid"</text>
+      <text x="780" y="530" text-anchor="middle" fill="#64748b" font-size="10" font-family="monospace">// full chain</text>
+
+      <!-- client fields -->
+      <rect x="910" y="430" width="240" height="125" rx="10" fill="rgba(244,63,94,0.05)" stroke="rgba(244,63,94,0.2)" stroke-width="1"/>
+      <text x="1030" y="450" text-anchor="middle" fill="#f43f5e" font-size="11" font-weight="900">client doc</text>
+      <text x="1030" y="470" text-anchor="middle" fill="#a78bfa" font-size="10" font-family="monospace">role: "client"</text>
+      <text x="1030" y="485" text-anchor="middle" fill="#a78bfa" font-size="10" font-family="monospace">adminId: "admin_uid"</text>
+      <text x="1030" y="500" text-anchor="middle" fill="#a78bfa" font-size="10" font-family="monospace">ownerId: "owner_uid"</text>
+      <text x="1030" y="515" text-anchor="middle" fill="#a78bfa" font-size="10" font-family="monospace">portalEnabled: true</text>
+      <text x="1030" y="530" text-anchor="middle" fill="#64748b" font-size="10" font-family="monospace">// external access</text>
+    </svg>
+  </div>
+</section>
+
+<hr class="divider"/>
+
+<!-- ─── SECTION 2: DATA MODEL ─── -->
+<section id="datamodel">
+  <div class="section-title">2. Firestore Data Model</div>
+  <div class="section-sub">Every user document carries the full hierarchy chain. One query per collection with adminId scoping.</div>
+
+  <div class="model-grid">
+
+    <div class="model-card">
+      <h4><span style="color:var(--owner)">👑</span> users/{uid} — Owner</h4>
+      <div class="model-field"><span class="field-name">id</span><span class="field-type">string (auth UID)</span><span class="field-key">PK</span></div>
+      <div class="model-field"><span class="field-name">role</span><span class="field-type">"owner"</span></div>
+      <div class="model-field"><span class="field-name">name</span><span class="field-type">string</span></div>
+      <div class="model-field"><span class="field-name">email</span><span class="field-type">string</span></div>
+      <div class="model-field"><span class="field-name">companyName</span><span class="field-type">string</span></div>
+      <div class="model-field"><span class="field-name">companyLogo</span><span class="field-type">base64 / URL</span></div>
+      <div class="model-field"><span class="field-name">ownerId</span><span class="field-type">= self.id</span></div>
+      <div class="model-field"><span class="field-name">adminId</span><span class="field-type">= self.id</span></div>
+      <div class="model-field"><span class="field-name">plan</span><span class="field-type">"starter"|"pro"|"enterprise"</span></div>
+      <div class="model-field"><span class="field-name">branchIds</span><span class="field-type">string[]</span></div>
+      <div class="model-field"><span class="field-name">createdAt</span><span class="field-type">ISO string</span></div>
+    </div>
+
+    <div class="model-card">
+      <h4><span style="color:var(--admin)">🏢</span> users/{uid} — Admin</h4>
+      <div class="model-field"><span class="field-name">id</span><span class="field-type">string (auth UID)</span><span class="field-key">PK</span></div>
+      <div class="model-field"><span class="field-name">role</span><span class="field-type">"admin"</span></div>
+      <div class="model-field"><span class="field-name">name</span><span class="field-type">string</span></div>
+      <div class="model-field"><span class="field-name">email</span><span class="field-type">string</span></div>
+      <div class="model-field"><span class="field-name">adminId</span><span class="field-type">= self.id</span><span class="field-key">SCOPE</span></div>
+      <div class="model-field"><span class="field-name">ownerId</span><span class="field-type">→ owner uid</span><span class="field-key">FK</span></div>
+      <div class="model-field"><span class="field-name">branchId</span><span class="field-type">string</span></div>
+      <div class="model-field"><span class="field-name">branchName</span><span class="field-type">string</span></div>
+      <div class="model-field"><span class="field-name">dept</span><span class="field-type">string</span></div>
+      <div class="model-field"><span class="field-name">salary</span><span class="field-type">number</span></div>
+      <div class="model-field"><span class="field-name">hiredBy</span><span class="field-type">→ owner uid</span></div>
+      <div class="model-field"><span class="field-name">createdAt</span><span class="field-type">ISO string</span></div>
+    </div>
+
+    <div class="model-card">
+      <h4><span style="color:var(--leader)">🧑‍💼</span> users/{uid} — Team Leader</h4>
+      <div class="model-field"><span class="field-name">id</span><span class="field-type">string (auth UID)</span><span class="field-key">PK</span></div>
+      <div class="model-field"><span class="field-name">role</span><span class="field-type">"team_leader"</span></div>
+      <div class="model-field"><span class="field-name">name</span><span class="field-type">string</span></div>
+      <div class="model-field"><span class="field-name">adminId</span><span class="field-type">→ admin uid</span><span class="field-key">FK</span></div>
+      <div class="model-field"><span class="field-name">ownerId</span><span class="field-type">→ owner uid</span><span class="field-key">FK</span></div>
+      <div class="model-field"><span class="field-name">teamLeaderId</span><span class="field-type">= self.id</span><span class="field-key">SCOPE</span></div>
+      <div class="model-field"><span class="field-name">dept</span><span class="field-type">string</span></div>
+      <div class="model-field"><span class="field-name">teamName</span><span class="field-type">string</span></div>
+      <div class="model-field"><span class="field-name">salary</span><span class="field-type">number</span></div>
+      <div class="model-field"><span class="field-name">avatar</span><span class="field-type">URL / base64</span></div>
+    </div>
+
+    <div class="model-card">
+      <h4><span style="color:var(--employee)">👤</span> users/{uid} — Employee</h4>
+      <div class="model-field"><span class="field-name">id</span><span class="field-type">string (auth UID)</span><span class="field-key">PK</span></div>
+      <div class="model-field"><span class="field-name">role</span><span class="field-type">"employee"</span></div>
+      <div class="model-field"><span class="field-name">name</span><span class="field-type">string</span></div>
+      <div class="model-field"><span class="field-name">empId</span><span class="field-type">string (EMP001)</span></div>
+      <div class="model-field"><span class="field-name">adminId</span><span class="field-type">→ admin uid</span><span class="field-key">FK</span></div>
+      <div class="model-field"><span class="field-name">ownerId</span><span class="field-type">→ owner uid</span><span class="field-key">FK</span></div>
+      <div class="model-field"><span class="field-name">teamLeaderId</span><span class="field-type">→ leader uid</span><span class="field-key">FK</span></div>
+      <div class="model-field"><span class="field-name">dept</span><span class="field-type">string</span></div>
+      <div class="model-field"><span class="field-name">salary</span><span class="field-type">number</span></div>
+      <div class="model-field"><span class="field-name">leaveBalance</span><span class="field-type">{ sick, casual, annual }</span></div>
+      <div class="model-field"><span class="field-name">loginEnabled</span><span class="field-type">boolean</span></div>
+    </div>
+
+    <div class="model-card">
+      <h4><span style="color:var(--client)">🤝</span> users/{uid} — Client</h4>
+      <div class="model-field"><span class="field-name">id</span><span class="field-type">string (auth UID)</span><span class="field-key">PK</span></div>
+      <div class="model-field"><span class="field-name">role</span><span class="field-type">"client"</span></div>
+      <div class="model-field"><span class="field-name">companyName</span><span class="field-type">string</span></div>
+      <div class="model-field"><span class="field-name">contactName</span><span class="field-type">string</span></div>
+      <div class="model-field"><span class="field-name">email</span><span class="field-type">string</span></div>
+      <div class="model-field"><span class="field-name">adminId</span><span class="field-type">→ admin uid</span><span class="field-key">FK</span></div>
+      <div class="model-field"><span class="field-name">ownerId</span><span class="field-type">→ owner uid</span><span class="field-key">FK</span></div>
+      <div class="model-field"><span class="field-name">portalEnabled</span><span class="field-type">boolean</span></div>
+      <div class="model-field"><span class="field-name">projects</span><span class="field-type">string[] (project IDs)</span></div>
+      <div class="model-field"><span class="field-name">invoiceTotal</span><span class="field-type">number (computed)</span></div>
+      <div class="model-field"><span class="field-name">tags</span><span class="field-type">string[]</span></div>
+    </div>
+
+    <div class="model-card" style="border-color: var(--accent);">
+      <h4 style="color:var(--accent)">🔗 Hire Algorithm — Key Rule</h4>
+      <p style="font-size:13px; color:var(--muted); margin-bottom:16px">When anyone is hired/created, these fields must be auto-set:</p>
+      <div class="code-snippet">
+// Owner hires Admin:<br/>
+newAdmin.ownerId = owner.id<br/>
+newAdmin.adminId = newAdmin.id // self<br/><br/>
+// Owner/Admin hires Employee:<br/>
+newEmp.ownerId  = admin.ownerId<br/>
+newEmp.adminId  = admin.id<br/>
+newEmp.teamLeaderId = selectedLeader.id<br/><br/>
+// Anyone creates a Client:<br/>
+newClient.ownerId = currentUser.ownerId<br/>
+newClient.adminId = currentUser.adminId<br/><br/>
+// Query for any role's data:<br/>
+where("adminId", "==", currentAdminId)
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<hr class="divider"/>
+
+<!-- ─── SECTION 3: PROFILES ─── -->
+<section id="profiles">
+  <div class="section-title">3. Profile Pages — What Each Shows</div>
+  <div class="section-sub">Every role gets a rich, role-specific profile. Not just info — the full story of that person in the system.</div>
+
+  <div class="screen-grid">
+
+    <div class="screen-card" style="border-color:var(--owner)">
+      <h4 style="color:var(--owner)">👑 Owner Profile</h4>
+      <div class="path">/profile (owner role)</div>
+      <ul class="section-list">
+        <li>Company branding — logo, name, plan tier</li>
+        <li>All branches overview — count, revenue per branch</li>
+        <li>Total headcount — admins, employees, clients</li>
+        <li>Global task completion rate (all branches)</li>
+        <li>Revenue chart — all invoices across all branches</li>
+        <li>Top performing branches + admins</li>
+        <li>System usage stats — logins, activity heatmap</li>
+        <li>Subscription & billing info</li>
+        <li>Security — last login, 2FA status, audit trail</li>
+        <li><strong>Mind map</strong> — full org tree (interactive)</li>
+      </ul>
+    </div>
+
+    <div class="screen-card" style="border-color:var(--admin)">
+      <h4 style="color:var(--admin)">🏢 Admin Profile</h4>
+      <div class="path">/profile (admin role)</div>
+      <ul class="section-list">
+        <li>Branch info — name, location, logo</li>
+        <li>Personal info — name, email, phone, dept</li>
+        <li>Team summary — all employees + leaders under them</li>
+        <li>Active projects count + status breakdown</li>
+        <li>Finance overview — invoices, expenses, revenue</li>
+        <li>Client list — all clients in this branch</li>
+        <li>Pending approvals — leaves, expenses</li>
+        <li>Recent activity feed (last 30 audit log entries)</li>
+        <li>Performance of branch vs other branches</li>
+        <li><strong>Mind map</strong> — their team + clients + projects</li>
+      </ul>
+    </div>
+
+    <div class="screen-card" style="border-color:var(--leader)">
+      <h4 style="color:var(--leader)">🧑‍💼 Team Leader Profile</h4>
+      <div class="path">/profile (team_leader role)</div>
+      <ul class="section-list">
+        <li>Personal info — name, dept, team name, avatar</li>
+        <li>Team members list — each member's status + task count</li>
+        <li>Tasks created vs tasks completed (by their team)</li>
+        <li>Active projects the team is on</li>
+        <li>Team attendance summary this month</li>
+        <li>Leave requests pending from their team</li>
+        <li>Top performers in team (task completion %)</li>
+        <li>Workload balance chart — who is overloaded</li>
+        <li>Communication activity with clients</li>
+        <li><strong>Mind map</strong> — team members + tasks + projects</li>
+      </ul>
+    </div>
+
+    <div class="screen-card" style="border-color:var(--employee)">
+      <h4 style="color:var(--employee)">👤 Employee Profile</h4>
+      <div class="path">/profile (employee role)</div>
+      <ul class="section-list">
+        <li>Personal info — name, empId, dept, avatar, bio</li>
+        <li>My tasks — pending, in progress, done (filtered)</li>
+        <li>Attendance this month — clock-in/out, % present</li>
+        <li>Leave balance — sick, casual, annual remaining</li>
+        <li>Reports submitted — recent work reports</li>
+        <li>Salary details — base, bonuses, payslip history</li>
+        <li>Projects they're assigned to</li>
+        <li>Skills & tags (editable)</li>
+        <li>My team — leader + teammates</li>
+        <li><strong>Mind map</strong> — tasks + team + projects + leader</li>
+      </ul>
+    </div>
+
+    <div class="screen-card" style="border-color:var(--client)">
+      <h4 style="color:var(--client)">🤝 Client Profile</h4>
+      <div class="path">/clients/{id} and /portal (client role)</div>
+      <ul class="section-list">
+        <li>Company info — logo, name, contact, tags</li>
+        <li>Assigned projects — status, deadlines, team</li>
+        <li>Invoice history — paid, unpaid, overdue totals</li>
+        <li>Communication log — all interactions</li>
+        <li>Content calendar — posts scheduled for them</li>
+        <li>Portal access status — enabled/disabled + password reset</li>
+        <li>Health score — task completion, communication freq</li>
+        <li>Shoots/deliverables history</li>
+        <li>Notes & activity log</li>
+        <li><strong>Mind map</strong> — projects + team + invoices + content</li>
+      </ul>
+    </div>
+
+  </div>
+</section>
+
+<hr class="divider"/>
+
+<!-- ─── SECTION 4: MIND MAPS ─── -->
+<section id="mindmaps">
+  <div class="section-title">4. Profile Mind Map — Node Design per Role</div>
+  <div class="section-sub">Each profile's mind map is centered on the person. Nodes radiate outward by category. Clicking a node opens that entity's profile.</div>
+
+  <div class="profile-plan-grid">
+
+    <!-- OWNER mindmap -->
+    <div class="profile-card" style="border-color:var(--owner)">
+      <h3 style="color:var(--owner)">👑 Owner Mind Map</h3>
+      <div class="sub">Central node: Owner. Shows entire org at a glance.</div>
+      <div class="mindmap-nodes">
+        <div class="mn mn-center" style="background:rgba(245,158,11,0.1);border-color:var(--owner);color:var(--owner)">👑 [Owner Name] — Center</div>
+        <span class="mn mn-link">🏢 Branch A (Admin)</span>
+        <span class="mn mn-link">🏢 Branch B (Admin)</span>
+        <span class="mn mn-link">+ Add Branch</span>
+        <span class="mn mn-data">💰 Total Revenue</span>
+        <span class="mn mn-data">📊 All Tasks</span>
+        <span class="mn mn-data">🗓️ All Projects</span>
+        <span class="mn mn-stat">👥 N Employees</span>
+        <span class="mn mn-stat">🤝 N Clients</span>
+        <span class="mn mn-stat">🧑‍💼 N Admins</span>
+        <span class="mn mn-action">⚙️ Settings</span>
+        <span class="mn mn-action">🔐 Security</span>
+        <span class="mn mn-action">📋 Audit Log</span>
+      </div>
+    </div>
+
+    <!-- ADMIN mindmap -->
+    <div class="profile-card" style="border-color:var(--admin)">
+      <h3 style="color:var(--admin)">🏢 Admin Mind Map</h3>
+      <div class="sub">Central node: Admin. Branch-scoped view of everything they control.</div>
+      <div class="mindmap-nodes">
+        <div class="mn mn-center" style="background:rgba(139,92,246,0.1);border-color:var(--admin);color:var(--admin)">🏢 [Admin Name] — Branch Head</div>
+        <span class="mn mn-link">🧑‍💼 Team Leader A</span>
+        <span class="mn mn-link">🧑‍💼 Team Leader B</span>
+        <span class="mn mn-link">👤 Direct Reports</span>
+        <span class="mn mn-data">🤝 Client A</span>
+        <span class="mn mn-data">🤝 Client B</span>
+        <span class="mn mn-data">🗓️ Active Projects</span>
+        <span class="mn mn-stat">💰 Branch Revenue</span>
+        <span class="mn mn-stat">📋 Pending Approvals</span>
+        <span class="mn mn-stat">📊 Task Overview</span>
+        <span class="mn mn-action">📅 Leave Requests</span>
+        <span class="mn mn-action">🧾 Invoices</span>
+        <span class="mn mn-action">🏦 Expenses</span>
+      </div>
+    </div>
+
+    <!-- TEAM LEADER mindmap -->
+    <div class="profile-card" style="border-color:var(--leader)">
+      <h3 style="color:var(--leader)">🧑‍💼 Team Leader Mind Map</h3>
+      <div class="sub">Central node: Leader. Shows their team and everything their team owns.</div>
+      <div class="mindmap-nodes">
+        <div class="mn mn-center" style="background:rgba(59,130,246,0.1);border-color:var(--leader);color:var(--leader)">🧑‍💼 [Leader Name] — [Team Name]</div>
+        <span class="mn mn-link">👤 Employee 1</span>
+        <span class="mn mn-link">👤 Employee 2</span>
+        <span class="mn mn-link">👤 Employee 3</span>
+        <span class="mn mn-data">✅ Tasks Assigned</span>
+        <span class="mn mn-data">🗓️ Projects</span>
+        <span class="mn mn-data">📊 Workload Chart</span>
+        <span class="mn mn-stat">📅 Attendance</span>
+        <span class="mn mn-stat">📋 Leave Pending</span>
+        <span class="mn mn-stat">🏆 Top Performer</span>
+        <span class="mn mn-action">➕ Assign Task</span>
+        <span class="mn mn-action">📩 Send Message</span>
+        <span class="mn mn-action">📄 Team Report</span>
+      </div>
+    </div>
+
+    <!-- EMPLOYEE mindmap -->
+    <div class="profile-card" style="border-color:var(--employee)">
+      <h3 style="color:var(--employee)">👤 Employee Mind Map</h3>
+      <div class="sub">Central node: Employee. Their world — tasks, team, leave, salary.</div>
+      <div class="mindmap-nodes">
+        <div class="mn mn-center" style="background:rgba(16,185,129,0.1);border-color:var(--employee);color:var(--employee)">👤 [Employee Name] — [Dept]</div>
+        <span class="mn mn-link">🧑‍💼 My Team Leader</span>
+        <span class="mn mn-link">👥 My Team</span>
+        <span class="mn mn-data">✅ My Tasks (pending)</span>
+        <span class="mn mn-data">🗓️ My Projects</span>
+        <span class="mn mn-data">📊 My Reports</span>
+        <span class="mn mn-stat">📅 Attendance %</span>
+        <span class="mn mn-stat">🌴 Leave Balance</span>
+        <span class="mn mn-stat">💰 Salary</span>
+        <span class="mn mn-action">📝 Submit Report</span>
+        <span class="mn mn-action">🙋 Request Leave</span>
+        <span class="mn mn-action">🕐 Timesheet</span>
+      </div>
+    </div>
+
+    <!-- CLIENT mindmap -->
+    <div class="profile-card" style="border-color:var(--client)">
+      <h3 style="color:var(--client)">🤝 Client Mind Map</h3>
+      <div class="sub">Central node: Client. Everything the agency does for this client.</div>
+      <div class="mindmap-nodes">
+        <div class="mn mn-center" style="background:rgba(244,63,94,0.1);border-color:var(--client);color:var(--client)">🤝 [Company Name] — Client</div>
+        <span class="mn mn-link">🗓️ Project A</span>
+        <span class="mn mn-link">🗓️ Project B</span>
+        <span class="mn mn-data">🧾 Invoice History</span>
+        <span class="mn mn-data">💬 Comms Log</span>
+        <span class="mn mn-data">📅 Content Calendar</span>
+        <span class="mn mn-stat">💰 Total Billed</span>
+        <span class="mn mn-stat">💳 Amount Paid</span>
+        <span class="mn mn-stat">❤️ Health Score</span>
+        <span class="mn mn-action">🌐 Portal Access</span>
+        <span class="mn mn-action">📤 Send Invoice</span>
+        <span class="mn mn-action">📸 Shoots</span>
+      </div>
+    </div>
+
+    <!-- TECH spec -->
+    <div class="profile-card" style="border-color:var(--accent)">
+      <h3 style="color:var(--accent)">⚙️ Mind Map — Tech Spec</h3>
+      <div class="sub">How to build the interactive mind map component.</div>
+      <div class="mindmap-nodes">
+        <div class="mn mn-center" style="background:rgba(167,139,250,0.1);border-color:var(--accent);color:var(--accent)">ProfileMindMap.jsx — New Component</div>
+        <span class="mn mn-core">React + SVG (no lib needed)</span>
+        <span class="mn mn-core">D3-force optional for layout</span>
+        <span class="mn mn-core">radial node positioning</span>
+        <span class="mn mn-data">center node = the profile user</span>
+        <span class="mn mn-data">inner ring = direct relations</span>
+        <span class="mn mn-data">outer ring = data stats</span>
+        <span class="mn mn-action">click node → navigate to profile</span>
+        <span class="mn mn-action">hover → tooltip with details</span>
+        <span class="mn mn-action">zoom + pan support</span>
+        <span class="mn mn-stat">color coded by role</span>
+        <span class="mn mn-stat">dark + light mode</span>
+        <span class="mn mn-stat">mobile: simplified list view</span>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<hr class="divider"/>
+
+<!-- ─── SECTION 5: NEW SCREENS ─── -->
+<section id="screens">
+  <div class="section-title">5. New Screens & Routes to Build</div>
+  <div class="section-sub">8 new/updated screens needed to support the full hierarchy + profile system.</div>
+
+  <div class="screen-grid">
+
+    <div class="screen-card">
+      <h4>👥 OrgChart Screen</h4>
+      <div class="path">/orgchart</div>
+      <ul class="section-list">
+        <li>Full interactive org tree — Owner at top</li>
+        <li>Click any node → open their profile</li>
+        <li>Filter by branch, dept, role</li>
+        <li>Show headcount per branch</li>
+        <li>Export as PNG / PDF</li>
+        <li>Access: Owner + Admin only</li>
+      </ul>
+    </div>
+
+    <div class="screen-card">
+      <h4>👤 Universal Profile Screen</h4>
+      <div class="path">/profile/:userId</div>
+      <ul class="section-list">
+        <li>Single route handles all 5 role types</li>
+        <li>Role detected → renders correct layout</li>
+        <li>Mind map tab + Info tab + Activity tab</li>
+        <li>Edit mode for own profile</li>
+        <li>Admin can view anyone in their branch</li>
+        <li>Owner can view anyone globally</li>
+      </ul>
+    </div>
+
+    <div class="screen-card">
+      <h4>🏢 Owner Dashboard — Hierarchy View</h4>
+      <div class="path">/dashboard (owner)</div>
+      <ul class="section-list">
+        <li>All branches as cards with admin name</li>
+        <li>Click branch → drill into that branch's data</li>
+        <li>Hire Admin button → create admin modal</li>
+        <li>Global stats — total users, revenue, tasks</li>
+        <li>Branch comparison chart</li>
+        <li>Alerts — overdue invoices, inactive employees</li>
+      </ul>
+    </div>
+
+    <div class="screen-card">
+      <h4>🧑‍💼 Hire Flow — Modal</h4>
+      <div class="path">Modal triggered from any admin screen</div>
+      <ul class="section-list">
+        <li>Step 1: Choose role (Admin / Employee / Client)</li>
+        <li>Step 2: Fill info form (role-specific fields)</li>
+        <li>Step 3: Set hierarchy (assign to branch/leader)</li>
+        <li>Step 4: Set login credentials (optional)</li>
+        <li>Step 5: Review + confirm</li>
+        <li>Auto-sets: ownerId, adminId, teamLeaderId</li>
+      </ul>
+    </div>
+
+    <div class="screen-card">
+      <h4>📊 People Directory</h4>
+      <div class="path">/people</div>
+      <ul class="section-list">
+        <li>All users in scope as card grid</li>
+        <li>Filter by role, dept, branch, status</li>
+        <li>Search by name / empId / email</li>
+        <li>Click card → profile with mind map</li>
+        <li>Bulk actions (admin) — deactivate, reassign</li>
+        <li>Shows hierarchy breadcrumb on each card</li>
+      </ul>
+    </div>
+
+    <div class="screen-card">
+      <h4>🗺️ ProfileMindMap Component</h4>
+      <div class="path">components/ProfileMindMap.jsx</div>
+      <ul class="section-list">
+        <li>Props: userId, role, data (tasks/projects/team)</li>
+        <li>Radial SVG layout — center + 3 rings of nodes</li>
+        <li>Ring 1: Direct relations (team, leader, clients)</li>
+        <li>Ring 2: Data entities (tasks, projects, invoices)</li>
+        <li>Ring 3: Stats (attendance %, revenue, task %)</li>
+        <li>onClick any node → navigate to that entity</li>
+      </ul>
+    </div>
+
+  </div>
+</section>
+
+<hr class="divider"/>
+
+<!-- ─── SECTION 6: ALGORITHM ─── -->
+<section id="algorithm">
+  <div class="section-title">6. The Core Algorithm</div>
+  <div class="section-sub">How the system enforces hierarchy at every level — creation, querying, and display.</div>
+
+  <div class="algo-grid">
+
+    <div class="algo-card">
+      <div class="step-num" style="background:rgba(245,158,11,0.2);color:var(--owner)">1</div>
+      <h4>Owner Registration</h4>
+      <p>When an owner signs up, they bootstrap the entire hierarchy chain.</p>
+      <div class="code-snippet">
+// On owner signup:<br/>
+userDoc = {<br/>
+&nbsp; id: auth.uid,<br/>
+&nbsp; role: "owner",<br/>
+&nbsp; ownerId: auth.uid, // self<br/>
+&nbsp; adminId: auth.uid, // self<br/>
+&nbsp; branchIds: [],<br/>
+&nbsp; plan: "starter"<br/>
+}<br/>
+setDoc(users/auth.uid, userDoc)
+      </div>
+    </div>
+
+    <div class="algo-card">
+      <div class="step-num" style="background:rgba(139,92,246,0.2);color:var(--admin)">2</div>
+      <h4>Owner Hires Admin</h4>
+      <p>Admin gets their own adminId (=self) but inherits ownerId from the owner.</p>
+      <div class="code-snippet">
+// Owner creates admin:<br/>
+adminDoc = {<br/>
+&nbsp; id: newAdminUid,<br/>
+&nbsp; role: "admin",<br/>
+&nbsp; adminId: newAdminUid,// self<br/>
+&nbsp; ownerId: owner.id,<br/>
+&nbsp; hiredBy: owner.id,<br/>
+&nbsp; branchId: selectedBranch<br/>
+}<br/>
+// All admin's data scoped by<br/>
+// adminId === newAdminUid
+      </div>
+    </div>
+
+    <div class="algo-card">
+      <div class="step-num" style="background:rgba(59,130,246,0.2);color:var(--leader)">3</div>
+      <h4>Admin Hires Employee / Leader</h4>
+      <p>Employee gets full chain: ownerId + adminId + teamLeaderId.</p>
+      <div class="code-snippet">
+// Admin creates employee:<br/>
+empDoc = {<br/>
+&nbsp; role: "employee",<br/>
+&nbsp; adminId: admin.id,<br/>
+&nbsp; ownerId: admin.ownerId,<br/>
+&nbsp; teamLeaderId: selectedLeader<br/>
+}<br/><br/>
+// Filter employees for admin:<br/>
+query(users,<br/>
+&nbsp; where("adminId","==",admin.id)<br/>
+)
+      </div>
+    </div>
+
+    <div class="algo-card">
+      <div class="step-num" style="background:rgba(16,185,129,0.2);color:var(--employee)">4</div>
+      <h4>Team Leader Sees Their Team</h4>
+      <p>Leader queries for users where teamLeaderId matches their own UID.</p>
+      <div class="code-snippet">
+// Get team leader's team:<br/>
+myTeam = allUsers.filter(<br/>
+&nbsp; u => u.teamLeaderId === me.id<br/>
+)<br/><br/>
+// Filter tasks for leader:<br/>
+const teamIds = new Set(<br/>
+&nbsp; myTeam.map(u => u.id)<br/>
+)<br/>
+teamIds.add(me.id)<br/>
+tasks.filter(t =><br/>
+&nbsp; teamIds.has(t.assignedTo)<br/>
+)
+      </div>
+    </div>
+
+    <div class="algo-card">
+      <div class="step-num" style="background:rgba(244,63,94,0.2);color:var(--client)">5</div>
+      <h4>Profile Mind Map Algorithm</h4>
+      <p>Builds the mind map data for any user by joining their relationships.</p>
+      <div class="code-snippet">
+function buildMindMap(user, allData) {<br/>
+&nbsp; const center = user<br/>
+&nbsp; const ring1 = getRelations(user)<br/>
+&nbsp; // team/leader/clients<br/>
+&nbsp; const ring2 = getEntities(user)<br/>
+&nbsp; // tasks/projects/invoices<br/>
+&nbsp; const ring3 = getStats(user)<br/>
+&nbsp; // %, counts, totals<br/>
+&nbsp; return positionRadial(<br/>
+&nbsp;&nbsp; center, ring1, ring2, ring3<br/>
+&nbsp; )<br/>
+}
+      </div>
+    </div>
+
+    <div class="algo-card">
+      <div class="step-num" style="background:rgba(167,139,250,0.2);color:var(--accent)">6</div>
+      <h4>Owner's Global View</h4>
+      <p>Owner sees ALL data across ALL branches. No adminId filter — or ownerId filter.</p>
+      <div class="code-snippet">
+// Owner queries ALL branches:<br/>
+if (user.role === "owner") {<br/>
+&nbsp; query(users,<br/>
+&nbsp;&nbsp; where("ownerId","==",owner.id)<br/>
+&nbsp; )<br/>
+&nbsp; // Returns: ALL admins,<br/>
+&nbsp; // ALL employees, ALL clients<br/>
+&nbsp; // across ALL branches<br/>
+}<br/><br/>
+// Branch drill-down:<br/>
+activeBranchAdminId = branch.adminId
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<hr class="divider"/>
+
+<!-- ─── SECTION 7: SPRINT PLAN ─── -->
+<section id="sprint">
+  <div class="section-title">7. Implementation Sprint Plan</div>
+  <div class="section-sub">6 sprints, 2 weeks each. Builds from foundation to full mind map profiles.</div>
+
+  <div class="sprint-timeline">
+
+    <div class="sprint-row">
+      <div class="sprint-label"><div class="sprint-num">Sprint 1</div><div class="sprint-weeks">Weeks 1–2</div></div>
+      <div class="sprint-dot"></div>
+      <div class="sprint-content">
+        <h4>🏗️ Hierarchy Foundation</h4>
+        <div class="sprint-items">
+          <span class="sprint-item" style="background:rgba(245,158,11,0.1);color:var(--owner)">ownerId field on all user docs</span>
+          <span class="sprint-item" style="background:rgba(139,92,246,0.1);color:var(--admin)">Hire Admin modal (owner → admin flow)</span>
+          <span class="sprint-item" style="background:rgba(59,130,246,0.1);color:var(--leader)">Auto-set ownerId + adminId on createUser</span>
+          <span class="sprint-item" style="background:rgba(16,185,129,0.1);color:var(--employee)">Owner dashboard — branch cards</span>
+          <span class="sprint-item" style="background:rgba(167,139,250,0.1);color:var(--accent)">Global user query for owner role</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="sprint-row">
+      <div class="sprint-label"><div class="sprint-num">Sprint 2</div><div class="sprint-weeks">Weeks 3–4</div></div>
+      <div class="sprint-dot"></div>
+      <div class="sprint-content">
+        <h4>👤 Universal Profile Screen</h4>
+        <div class="sprint-items">
+          <span class="sprint-item" style="background:rgba(245,158,11,0.1);color:var(--owner)">/profile/:userId route</span>
+          <span class="sprint-item" style="background:rgba(139,92,246,0.1);color:var(--admin)">Role-specific profile layouts (5 roles)</span>
+          <span class="sprint-item" style="background:rgba(59,130,246,0.1);color:var(--leader)">Edit own profile (name, avatar, bio)</span>
+          <span class="sprint-item" style="background:rgba(16,185,129,0.1);color:var(--employee)">Info tab + Activity tab + Stats tab</span>
+          <span class="sprint-item" style="background:rgba(244,63,94,0.1);color:var(--client)">Client profile from /clients/:id</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="sprint-row">
+      <div class="sprint-label"><div class="sprint-num">Sprint 3</div><div class="sprint-weeks">Weeks 5–6</div></div>
+      <div class="sprint-dot"></div>
+      <div class="sprint-content">
+        <h4>🗺️ ProfileMindMap Component</h4>
+        <div class="sprint-items">
+          <span class="sprint-item" style="background:rgba(167,139,250,0.1);color:var(--accent)">ProfileMindMap.jsx — SVG radial layout</span>
+          <span class="sprint-item" style="background:rgba(59,130,246,0.1);color:var(--leader)">buildMindMap() algorithm</span>
+          <span class="sprint-item" style="background:rgba(16,185,129,0.1);color:var(--employee)">3-ring node positioning</span>
+          <span class="sprint-item" style="background:rgba(245,158,11,0.1);color:var(--owner)">Click node → navigate to entity</span>
+          <span class="sprint-item" style="background:rgba(244,63,94,0.1);color:var(--client)">Hover tooltip with entity details</span>
+          <span class="sprint-item" style="background:rgba(139,92,246,0.1);color:var(--admin)">Embed in profile as Mind Map tab</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="sprint-row">
+      <div class="sprint-label"><div class="sprint-num">Sprint 4</div><div class="sprint-weeks">Weeks 7–8</div></div>
+      <div class="sprint-dot"></div>
+      <div class="sprint-content">
+        <h4>📊 Org Chart Screen + People Directory</h4>
+        <div class="sprint-items">
+          <span class="sprint-item" style="background:rgba(245,158,11,0.1);color:var(--owner)">/orgchart — interactive org tree</span>
+          <span class="sprint-item" style="background:rgba(167,139,250,0.1);color:var(--accent)">/people — full user directory</span>
+          <span class="sprint-item" style="background:rgba(59,130,246,0.1);color:var(--leader)">Filter by role, dept, branch</span>
+          <span class="sprint-item" style="background:rgba(16,185,129,0.1);color:var(--employee)">Hierarchy breadcrumb on each card</span>
+          <span class="sprint-item" style="background:rgba(244,63,94,0.1);color:var(--client)">Export org chart as PNG</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="sprint-row">
+      <div class="sprint-label"><div class="sprint-num">Sprint 5</div><div class="sprint-weeks">Weeks 9–10</div></div>
+      <div class="sprint-dot"></div>
+      <div class="sprint-content">
+        <h4>🧑‍💼 Hire Flow + Role-Specific Data</h4>
+        <div class="sprint-items">
+          <span class="sprint-item" style="background:rgba(139,92,246,0.1);color:var(--admin)">5-step hire modal (owner hires admin)</span>
+          <span class="sprint-item" style="background:rgba(245,158,11,0.1);color:var(--owner)">Owner can see all admins + employees</span>
+          <span class="sprint-item" style="background:rgba(16,185,129,0.1);color:var(--employee)">Employee profile — leave + salary + tasks</span>
+          <span class="sprint-item" style="background:rgba(244,63,94,0.1);color:var(--client)">Client profile — health score algorithm</span>
+          <span class="sprint-item" style="background:rgba(59,130,246,0.1);color:var(--leader)">Team leader — workload balance view</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="sprint-row">
+      <div class="sprint-label"><div class="sprint-num">Sprint 6</div><div class="sprint-weeks">Weeks 11–12</div></div>
+      <div class="sprint-dot"></div>
+      <div class="sprint-content">
+        <h4>✨ Polish + Mobile + Firestore Rules</h4>
+        <div class="sprint-items">
+          <span class="sprint-item" style="background:rgba(244,63,94,0.1);color:var(--client)">Firestore rules: ownerId scoping</span>
+          <span class="sprint-item" style="background:rgba(167,139,250,0.1);color:var(--accent)">Mobile: mind map → list view fallback</span>
+          <span class="sprint-item" style="background:rgba(16,185,129,0.1);color:var(--employee)">Profile avatars — upload + crop</span>
+          <span class="sprint-item" style="background:rgba(245,158,11,0.1);color:var(--owner)">Owner global analytics (cross-branch)</span>
+          <span class="sprint-item" style="background:rgba(59,130,246,0.1);color:var(--leader)">E2E test: full hire chain</span>
+          <span class="sprint-item" style="background:rgba(139,92,246,0.1);color:var(--admin)">Accessibility — keyboard nav in mindmap</span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Summary -->
+  <div style="margin-top:40px;background:var(--card);border-radius:20px;border:1px solid var(--border);padding:32px;">
+    <div style="font-size:22px;font-weight:900;margin-bottom:20px;">📋 What Gets Built — Complete List</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px;">
+      <div>
+        <div style="font-size:13px;font-weight:800;color:var(--accent);margin-bottom:12px;text-transform:uppercase;letter-spacing:1px">New Components</div>
+        <div class="fields-list">
+          <div class="field-item"><span class="field-icon">🆕</span> ProfileMindMap.jsx (radial SVG)</div>
+          <div class="field-item"><span class="field-icon">🆕</span> OrgChart.jsx (full tree)</div>
+          <div class="field-item"><span class="field-icon">🆕</span> PeopleDirectory.jsx</div>
+          <div class="field-item"><span class="field-icon">🆕</span> HireModal.jsx (5-step)</div>
+          <div class="field-item"><span class="field-icon">🆕</span> ProfileHeader.jsx (reusable)</div>
+          <div class="field-item"><span class="field-icon">🆕</span> HierarchyBreadcrumb.jsx</div>
+        </div>
+      </div>
+      <div>
+        <div style="font-size:13px;font-weight:800;color:var(--accent);margin-bottom:12px;text-transform:uppercase;letter-spacing:1px">New Routes</div>
+        <div class="fields-list">
+          <div class="field-item"><span class="field-icon">🛣️</span> /profile/:userId</div>
+          <div class="field-item"><span class="field-icon">🛣️</span> /orgchart</div>
+          <div class="field-item"><span class="field-icon">🛣️</span> /people</div>
+          <div class="field-item"><span class="field-icon">🛣️</span> /hire (modal route)</div>
+        </div>
+      </div>
+      <div>
+        <div style="font-size:13px;font-weight:800;color:var(--accent);margin-bottom:12px;text-transform:uppercase;letter-spacing:1px">Updated Files</div>
+        <div class="fields-list">
+          <div class="field-item"><span class="field-icon">✏️</span> context/ActionsContext.jsx — createUser sets ownerId</div>
+          <div class="field-item"><span class="field-icon">✏️</span> utils/accessControl.js — owner global scope</div>
+          <div class="field-item"><span class="field-icon">✏️</span> firestore.rules — ownerId security</div>
+          <div class="field-item"><span class="field-icon">✏️</span> OwnerDashboard.jsx — branch drill-down</div>
+          <div class="field-item"><span class="field-icon">✏️</span> EmployeeManagementScreen.jsx — hire flow</div>
+          <div class="field-item"><span class="field-icon">✏️</span> MainApp.jsx — new routes</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div style="height:60px"></div>
+
+</body>
+</html>

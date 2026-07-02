@@ -1,0 +1,929 @@
+╔══════════════════════════════════════════════════════════════════════════════╗
+║       QMEX — MULTI-BRANCH + ROLE-BASED ACCESS CONTROL (RBAC) ENGINE        ║
+║       Owner · Admin · Team Leader · Employee · Client — 5-Tier Architecture ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+WHAT YOU ARE BUILDING
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+A production-grade multi-branch, role-based access control system for QMEX
+Digital Marketing Agency software. The system has 5 roles arranged in a strict
+hierarchy, with branch-scoped data isolation and a god-mode Owner dashboard.
+
+ROLE HIERARCHY (top to bottom):
+  👑 OWNER       — Sees EVERYTHING across ALL branches. God mode.
+  🛡 ADMIN       — Manages ONE branch. Full control within branch.
+  🎯 TEAM LEADER — Manages their team within a branch. Task/project authority.
+  👤 EMPLOYEE    — Sees only tasks assigned to them + own data.
+  🏢 CLIENT      — Sees only their own projects, invoices, and status.
+
+Stack: React 18, Firebase 11, Firestore, React Router DOM 7, Vite 5
+       react-icons/fi, recharts, CSS variables theming
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 1 — FIRESTORE SCHEMA (foundation of everything)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+NEW COLLECTION: "branches"
+  Document structure:
+  {
+    id:          string,         // auto-generated
+    name:        string,         // "Mumbai HQ" / "Delhi Branch" / "Chennai Office"
+    code:        string,         // "MUM" / "DEL" / "CHN" — short identifier
+    location:    string,         // city/address
+    ownerId:     string,         // the owner who created this branch
+    adminId:     string,         // the admin managing this branch (user.id)
+    adminName:   string,
+    adminEmail:  string,
+    isActive:    boolean,
+    color:       string,         // branch accent color e.g. "#6366f1"
+    logo:        string,         // optional branch-specific logo URL or emoji
+    createdAt:   string,
+    stats: {                     // denormalized for fast owner dashboard reads
+      employeeCount: number,
+      clientCount:   number,
+      activeProjects: number,
+      monthlyRevenue: number,
+    }
+  }
+
+MODIFIED USER DOCUMENT (add these fields to ALL users):
+  {
+    ...existing fields...,
+    role:      'owner'|'admin'|'team_leader'|'employee'|'client',
+    ownerId:   string,   // which owner this user belongs to (top-level isolation)
+    branchId:  string,   // which branch this user belongs to
+    branchName: string,  // denormalized branch name for fast display
+    adminId:   string,   // existing field — keeps backward compat (= branchId for admins)
+    teamId:    string,   // optional — for team_leader grouping
+  }
+
+ALL EXISTING COLLECTIONS (tasks, projects, invoices, etc.) — add these fields:
+  branchId:  string,   // which branch this document belongs to
+  ownerId:   string,   // which owner's workspace
+
+BACKWARD COMPATIBILITY:
+  Documents without branchId → treated as belonging to the admin's branch.
+  Query engine falls back gracefully.
+
+NEW COLLECTION: "owners"
+  {
+    id:          string,   // uid from Firebase Auth
+    name:        string,
+    email:       string,
+    role:        'owner',
+    companyName: string,
+    companyLogo: string,
+    plan:        'starter'|'pro'|'enterprise',
+    branchIds:   string[],  // all branch IDs under this owner
+    createdAt:   string,
+  }
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 2 — ACCESS CONTROL ENGINE (create: ms/ms/utils/accessControl.js)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Create a new file: ms/ms/utils/accessControl.js
+
+// ═══════════════════════════════════════════════════════
+// QMEX ACCESS CONTROL ENGINE v1.0
+// Single source of truth for all permissions in the app
+// ═══════════════════════════════════════════════════════
+
+export const ROLES = {
+  OWNER:       'owner',
+  ADMIN:       'admin',
+  TEAM_LEADER: 'team_leader',
+  EMPLOYEE:    'employee',
+  CLIENT:      'client',
+};
+
+// ── ACCESS MATRIX ──
+// Defines what each role can do across the entire app
+export const ACCESS_MATRIX = {
+  owner: {
+    label:        'Owner',
+    icon:         '👑',
+    color:        '#f59e0b',
+    // Data scope
+    dataScope:    'all_branches',       // sees all branches, all data
+    canSwitchBranch: true,
+    // Navigation access (which sidebar routes appear)
+    routes: ['dashboard','analytics','performance','reports','projects','tasks',
+             'shoots','content-calendar','calendar','workload','resource-calendar',
+             'clients','manage_employees','tracker','finance','invoices','inventory',
+             'leave','attendance','timesheet','approvals','automations','audit-log',
+             'report-builder','project-templates','chat','announce','comms',
+             'documents','documentation','users','register','leaders','my_team',
+             'settings','profile','daily_reports','branches'],  // NEW: branches route
+    // Feature permissions
+    canManageBranches:  true,
+    canCreateAdmin:     true,
+    canCreateEmployee:  true,
+    canCreateClient:    true,
+    canViewAllFinance:  true,
+    canViewAllAnalytics:true,
+    canDeleteAny:       true,
+    canApproveLeave:    true,
+    canViewPayroll:     true,
+    canExportData:      true,
+    canManageSettings:  true,
+    canAssignTasks:     true,
+    canCreateProjects:  true,
+    dashboardType:      'owner_global',
+  },
+
+  admin: {
+    label:        'Admin',
+    icon:         '🛡',
+    color:        '#6366f1',
+    dataScope:    'own_branch',         // only sees own branch data
+    canSwitchBranch: false,
+    routes: ['dashboard','analytics','performance','reports','projects','tasks',
+             'shoots','content-calendar','calendar','workload','resource-calendar',
+             'clients','manage_employees','tracker','finance','invoices','inventory',
+             'leave','attendance','timesheet','approvals','automations','audit-log',
+             'report-builder','project-templates','chat','announce','comms',
+             'documents','documentation','users','register','leaders','my_team',
+             'settings','profile','daily_reports'],
+    canManageBranches:  false,
+    canCreateAdmin:     false,
+    canCreateEmployee:  true,
+    canCreateClient:    true,
+    canViewAllFinance:  true,
+    canViewAllAnalytics:true,
+    canDeleteAny:       true,
+    canApproveLeave:    true,
+    canViewPayroll:     true,
+    canExportData:      true,
+    canManageSettings:  true,
+    canAssignTasks:     true,
+    canCreateProjects:  true,
+    dashboardType:      'admin_branch',
+  },
+
+  team_leader: {
+    label:        'Team Leader',
+    icon:         '🎯',
+    color:        '#8b5cf6',
+    dataScope:    'own_team',
+    canSwitchBranch: false,
+    routes: ['dashboard','projects','tasks','calendar','workload','clients',
+             'my_team','chat','announce','documents','profile','daily_reports',
+             'shoots','content-calendar','leave','attendance','timesheet'],
+    canManageBranches:  false,
+    canCreateAdmin:     false,
+    canCreateEmployee:  false,
+    canCreateClient:    false,
+    canViewAllFinance:  false,
+    canViewAllAnalytics:false,
+    canDeleteAny:       false,
+    canApproveLeave:    true,   // can approve team's leaves
+    canViewPayroll:     false,
+    canExportData:      false,
+    canManageSettings:  false,
+    canAssignTasks:     true,   // to own team members only
+    canCreateProjects:  false,  // can update but not create
+    dashboardType:      'team_leader',
+  },
+
+  employee: {
+    label:        'Employee',
+    icon:         '👤',
+    color:        '#10b981',
+    dataScope:    'assigned_only',
+    canSwitchBranch: false,
+    routes: ['dashboard','tasks','calendar','chat','announce','profile',
+             'daily_reports','leave','timesheet','documents'],
+    canManageBranches:  false,
+    canCreateAdmin:     false,
+    canCreateEmployee:  false,
+    canCreateClient:    false,
+    canViewAllFinance:  false,
+    canViewAllAnalytics:false,
+    canDeleteAny:       false,
+    canApproveLeave:    false,
+    canViewPayroll:     false,
+    canExportData:      false,
+    canManageSettings:  false,
+    canAssignTasks:     false,
+    canCreateProjects:  false,
+    dashboardType:      'employee',
+  },
+
+  client: {
+    label:        'Client',
+    icon:         '🏢',
+    color:        '#3b82f6',
+    dataScope:    'own_projects_only',
+    canSwitchBranch: false,
+    routes: ['dashboard','profile'],    // Client Portal handles everything else
+    canManageBranches:  false,
+    canCreateAdmin:     false,
+    canCreateEmployee:  false,
+    canCreateClient:    false,
+    canViewAllFinance:  false,
+    canViewAllAnalytics:false,
+    canDeleteAny:       false,
+    canApproveLeave:    false,
+    canViewPayroll:     false,
+    canExportData:      false,
+    canManageSettings:  false,
+    canAssignTasks:     false,
+    canCreateProjects:  false,
+    dashboardType:      'client_portal',
+  },
+};
+
+// ── PERMISSION CHECKER FUNCTIONS ──
+
+export const getAccess = (user) => ACCESS_MATRIX[user?.role] || ACCESS_MATRIX.employee;
+
+export const can = (user, permission) => {
+  const access = getAccess(user);
+  return access[permission] === true;
+};
+
+export const canAccessRoute = (user, routeId) => {
+  const access = getAccess(user);
+  return access.routes.includes(routeId);
+};
+
+// Data filter: returns the Firestore query scope for this user
+export const getDataScope = (user) => {
+  const role = user?.role;
+  if (role === 'owner')       return { type: 'owner',   ownerId: user.id };
+  if (role === 'admin')       return { type: 'branch',  adminId: user.id, branchId: user.id };
+  if (role === 'team_leader') return { type: 'team',    adminId: user.adminId, teamId: user.teamId };
+  if (role === 'employee')    return { type: 'user',    adminId: user.adminId, userId: user.id };
+  if (role === 'client')      return { type: 'client',  adminId: user.adminId, clientId: user.id };
+  return { type: 'none' };
+};
+
+// Task visibility filter (run client-side after fetch)
+export const filterTasksForUser = (tasks, user) => {
+  if (!user) return [];
+  if (['owner', 'admin'].includes(user.role)) return tasks;
+  if (user.role === 'team_leader') {
+    return tasks.filter(t =>
+      t.teamId === user.teamId ||
+      t.assignedTo === user.id ||
+      t.createdBy === user.id
+    );
+  }
+  if (user.role === 'employee') {
+    return tasks.filter(t =>
+      t.assignedTo === user.id ||
+      (Array.isArray(t.assignees) && t.assignees.includes(user.id))
+    );
+  }
+  return []; // clients don't see tasks
+};
+
+// Project visibility filter
+export const filterProjectsForUser = (projects, user) => {
+  if (!user) return [];
+  if (['owner', 'admin'].includes(user.role)) return projects;
+  if (user.role === 'team_leader') return projects.filter(p => p.leadId === user.id || p.teamId === user.teamId);
+  if (user.role === 'employee')    return projects.filter(p => p.teamMembers?.includes(user.id));
+  if (user.role === 'client')      return projects.filter(p => p.clientId === user.id);
+  return [];
+};
+
+// Finance visibility filter
+export const filterFinanceForUser = (invoices, user) => {
+  if (!user) return [];
+  if (['owner', 'admin'].includes(user.role)) return invoices;
+  if (user.role === 'client') return invoices.filter(i => i.clientId === user.id);
+  return [];
+};
+
+export default { ROLES, ACCESS_MATRIX, getAccess, can, canAccessRoute,
+  getDataScope, filterTasksForUser, filterProjectsForUser, filterFinanceForUser };
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 3 — APP.JSX CHANGES (data layer)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[A] Add new state variables after existing useState declarations:
+  const [branches, setBranches] = useState([]);
+  const [activeBranchId, setActiveBranchId] = useState(null); // Owner's selected branch
+  const [allBranchesData, setAllBranchesData] = useState({}); // { branchId: { tasks, projects, ... } }
+
+[B] REPLACE the `currentAdminId` useMemo with this smarter version:
+
+  const currentAdminId = React.useMemo(() => {
+    if (!currentUser) return null;
+    const role = currentUser.role;
+    // Owner: use activeBranchId if switching branches, else own id
+    if (role === 'owner') return activeBranchId || currentUser.id;
+    // Admin: their own ID is the adminId
+    if (role === 'admin') return currentUser.id;
+    // Everyone else: use their adminId (the branch they belong to)
+    return currentUser.adminId || null;
+  }, [currentUser, activeBranchId]);
+
+[C] REPLACE the `queryByAdmin` inside the data useEffect with this branch-aware version:
+
+  const queryByAdmin = (col) => {
+    const role = currentUser?.role;
+    if (role === 'owner' && activeBranchId) {
+      // Owner viewing a specific branch
+      return query(collection(db, col), where('adminId', '==', activeBranchId));
+    }
+    if (role === 'owner' && !activeBranchId) {
+      // Owner global view: query by ownerId across all branches
+      return query(collection(db, col), where('ownerId', '==', currentUser.id));
+    }
+    // Admin/others: existing behavior
+    return query(collection(db, col), where('adminId', '==', currentAdminId));
+  };
+
+[D] Add branches listener inside the data useEffect (after existing listeners):
+
+  // Load branches for owner
+  if (currentUser?.role === 'owner') {
+    const unsubBranches = onSnapshot(
+      query(collection(db, 'branches'), where('ownerId', '==', currentUser.id)),
+      (snap) => setBranches(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+    );
+    // (include unsubBranches in the cleanup return array)
+  }
+
+[E] Add branch CRUD functions:
+
+  const createBranch = async (branchData) => {
+    const id = 'branch_' + Date.now();
+    const data = {
+      ...branchData,
+      id,
+      ownerId: currentUser.id,
+      createdAt: new Date().toISOString(),
+      isActive: true,
+      stats: { employeeCount:0, clientCount:0, activeProjects:0, monthlyRevenue:0 }
+    };
+    await setDoc(doc(db, 'branches', id), data);
+    // Create the admin user account for this branch if adminEmail provided:
+    if (branchData.adminEmail && branchData.adminPassword) {
+      // Use secondary Firebase app (same pattern as Create Admin feature)
+      const { initializeApp, deleteApp } = await import('firebase/app');
+      const { getAuth, createUserWithEmailAndPassword } = await import('firebase/auth');
+      const { firebaseConfig } = await import('./firebase.js');
+      const secondaryApp = initializeApp(firebaseConfig, 'branch-creator-' + Date.now());
+      const secondaryAuth = getAuth(secondaryApp);
+      try {
+        const cred = await createUserWithEmailAndPassword(secondaryAuth, branchData.adminEmail, branchData.adminPassword);
+        const uid = cred.user.uid;
+        await setDoc(doc(db, 'users', uid), {
+          id: uid, name: branchData.adminName, email: branchData.adminEmail,
+          role: 'admin', adminId: uid, ownerId: currentUser.id,
+          branchId: id, branchName: branchData.name,
+          createdAt: new Date().toISOString(), createdBy: currentUser.id
+        });
+        await updateDoc(doc(db, 'branches', id), { adminId: uid, adminEmail: branchData.adminEmail });
+      } finally {
+        await secondaryAuth.signOut();
+        await deleteApp(secondaryApp);
+      }
+    }
+    logAction('Created', 'Branches', `Branch "${branchData.name}" created`, id);
+  };
+
+  const updateBranch = async (id, data) => await updateDoc(doc(db, 'branches', id), data);
+  const deleteBranch = async (id) => await updateDoc(doc(db, 'branches', id), { isActive: false });
+  const switchBranch = (branchId) => setActiveBranchId(branchId);
+
+[F] When creating ANY document (task, project, invoice, etc.), automatically inject branchId and ownerId.
+    Update every create function to include:
+    branchId: currentUser.branchId || currentAdminId,
+    ownerId:  currentUser.ownerId  || currentUser.id,
+
+    Example — createTask modification:
+    const data = {
+      ...taskData,
+      id: 'task_' + Date.now(),
+      adminId:  currentAdminId,
+      branchId: currentUser.branchId || currentAdminId,   // ADD THIS
+      ownerId:  currentUser.ownerId  || currentUser.id,   // ADD THIS
+      createdAt: new Date().toISOString(),
+    };
+    Apply the same pattern to: createProject, createInvoice, createExpense,
+    createPurchase, createQuotation, createExpense, createContent, createShoot,
+    createOnboarding, addTransaction, createInventory, createDocument, createApproval.
+
+[G] Pass new props to MainApp:
+  branches={branches}
+  activeBranchId={activeBranchId}
+  onSwitchBranch={switchBranch}
+  onCreateBranch={createBranch}
+  onUpdateBranch={updateBranch}
+  onDeleteBranch={deleteBranch}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 4 — MAINAPP.JSX CHANGES (navigation + routing)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[A] Import the access control engine:
+  import { getAccess, canAccessRoute, filterTasksForUser,
+           filterProjectsForUser } from '../utils/accessControl';
+
+[B] Add new props to the destructure:
+  branches, activeBranchId, onSwitchBranch, onCreateBranch, onUpdateBranch,
+  onDeleteBranch
+
+[C] Replace the hardcoded `adminTabs` and `userTabs` arrays with a single
+    permission-driven tab computation:
+
+  const userAccess = getAccess(currentUser);
+
+  const ALL_TABS = [
+    // OVERVIEW
+    { id: "dashboard",         label: "Home",            icon: <FiHome />,        section: "OVERVIEW" },
+    { id: "analytics",         label: "Analytics",       icon: <FiBarChart2 />,   section: "OVERVIEW" },
+    { id: "performance",       label: "Performance",     icon: <FiTrendingUp />,  section: "OVERVIEW" },
+    { id: "daily_reports",     label: "Reports",         icon: <FiFileText />,    section: "OVERVIEW" },
+    // WORK
+    { id: "projects",          label: "Projects",        icon: <FiBriefcase />,   section: "WORK" },
+    { id: "tasks",             label: "Tasks",           icon: <FiCheckCircle />, section: "WORK" },
+    { id: "shoots",            label: "Shoots",          icon: <FiCamera />,      section: "WORK" },
+    { id: "content-calendar",  label: "Content Cal",     icon: <FiLayout />,      section: "WORK" },
+    { id: "calendar",          label: "Calendar",        icon: <FiCalendar />,    section: "WORK" },
+    { id: "workload",          label: "Workload",        icon: <FiActivity />,    section: "WORK" },
+    { id: "resource-calendar", label: "Resources",       icon: <FiGitBranch />,   section: "WORK" },
+    // CLIENTS
+    { id: "clients",           label: "Clients",         icon: <FiUsers />,       section: "CLIENTS" },
+    { id: "onboarding",        label: "Onboarding",      icon: <FiUserPlus />,    section: "CLIENTS" },
+    // PEOPLE
+    { id: "manage_employees",  label: "Employees",       icon: <FiUsers />,       section: "PEOPLE" },
+    { id: "my_team",           label: "My Team",         icon: <FiUsers />,       section: "PEOPLE" },
+    { id: "leaders",           label: "Leaders",         icon: <FiAward />,       section: "PEOPLE" },
+    { id: "tracker",           label: "Login Tracker",   icon: <FiClock />,       section: "PEOPLE" },
+    { id: "register",          label: "Register",        icon: <FiUserPlus />,    section: "PEOPLE" },
+    // OPERATIONS
+    { id: "finance",           label: "Finance",         icon: <FiDollarSign />,  section: "OPERATIONS" },
+    { id: "invoices",          label: "Invoices",        icon: <FiFileText />,    section: "OPERATIONS" },
+    { id: "inventory",         label: "Inventory",       icon: <FiBox />,         section: "OPERATIONS" },
+    { id: "leave",             label: "Leave",           icon: <FiCalendar />,    section: "OPERATIONS" },
+    { id: "attendance",        label: "Attendance",      icon: <FiUserCheck />,   section: "OPERATIONS" },
+    { id: "timesheet",         label: "Timesheet",       icon: <FiClock />,       section: "OPERATIONS" },
+    { id: "approvals",         label: "Approvals",       icon: <FiCheckCircle />, section: "OPERATIONS" },
+    // COMMUNICATION
+    { id: "chat",              label: "Chat",            icon: <FiMessageSquare />, section: "COMMUNICATION" },
+    { id: "announce",          label: "Announcements",   icon: <FiMic />,         section: "COMMUNICATION" },
+    { id: "comms",             label: "Comms",           icon: <FiGlobe />,       section: "COMMUNICATION" },
+    // SYSTEM
+    { id: "documents",         label: "Documents",       icon: <FiFileText />,    section: "SYSTEM" },
+    { id: "documentation",     label: "Docs",            icon: <FiBook />,        section: "SYSTEM" },
+    { id: "automations",       label: "Automations",     icon: <FiZap />,         section: "SYSTEM" },
+    { id: "audit-log",         label: "Audit Log",       icon: <FiShield />,      section: "SYSTEM" },
+    { id: "report-builder",    label: "Report Builder",  icon: <FiDatabase />,    section: "SYSTEM" },
+    { id: "project-templates", label: "Templates",       icon: <FiLayout />,      section: "SYSTEM" },
+    { id: "users",             label: "Users",           icon: <FiUsers />,       section: "SYSTEM" },
+    { id: "settings",          label: "Settings",        icon: <FiSettings />,    section: "SYSTEM" },
+    // OWNER ONLY
+    { id: "branches",          label: "Branches",        icon: <FiGlobe />,       section: "OWNER" },
+  ];
+
+  // Filter tabs based on role permissions
+  const tabs = ALL_TABS.filter(tab => canAccessRoute(currentUser, tab.id));
+
+  // Group tabs by section for sidebar rendering
+  const tabsBySection = tabs.reduce((acc, tab) => {
+    if (!acc[tab.section]) acc[tab.section] = [];
+    acc[tab.section].push(tab);
+    return acc;
+  }, {});
+
+[D] SIDEBAR — Replace nav rendering with section-grouped, permission-filtered nav:
+
+  Replace the nav map with:
+  {Object.entries(tabsBySection).map(([section, sectionTabs]) => (
+    <React.Fragment key={section}>
+      <div style={{ fontSize:9, fontWeight:900, color:'var(--text-muted)',
+        letterSpacing:1.5, padding:'14px 16px 4px', textTransform:'uppercase', opacity:0.5 }}>
+        {section}
+      </div>
+      {sectionTabs.map(tab => (
+        <button key={tab.id}
+          onClick={() => { navigate(`/${tab.id}`); if(layout.isMobile) setIsMenuOpen(false); }}
+          style={{ /* existing active tab styles */ }}>
+          {tab.icon} {tab.label}
+        </button>
+      ))}
+    </React.Fragment>
+  ))}
+
+[E] OWNER BRANCH SWITCHER — Add this ABOVE the nav, below the company logo block.
+    Only show if currentUser.role === 'owner':
+
+  {currentUser?.role === 'owner' && (
+    <div style={{ padding:'0 12px 16px', borderBottom:'1px solid var(--border)' }}>
+      <div style={{ fontSize:9, fontWeight:900, color:'var(--text-muted)',
+        letterSpacing:1.5, padding:'8px 4px 6px', textTransform:'uppercase', opacity:0.5 }}>
+        Active Branch
+      </div>
+      <select
+        value={activeBranchId || ''}
+        onChange={e => onSwitchBranch(e.target.value || null)}
+        style={{ width:'100%', padding:'8px 12px', borderRadius:10,
+          border:'1px solid var(--border)', background:'var(--surface)',
+          color:'var(--text)', fontSize:13, fontWeight:700, cursor:'pointer' }}>
+        <option value="">🌐 All Branches (Global)</option>
+        {branches.filter(b => b.isActive).map(b => (
+          <option key={b.id} value={b.id}>{b.name}</option>
+        ))}
+      </select>
+      {activeBranchId && (
+        <div style={{ fontSize:11, color:'var(--text-muted)', marginTop:4, paddingLeft:4 }}>
+          Viewing: {branches.find(b=>b.id===activeBranchId)?.name}
+        </div>
+      )}
+    </div>
+  )}
+
+[F] ROLE BADGE — In the top bar user block, add a role badge below the user name:
+
+  {/* Role Badge */}
+  <div style={{ fontSize:9, fontWeight:900, textTransform:'uppercase', letterSpacing:1,
+    padding:'2px 8px', borderRadius:20, marginTop:2,
+    background: getAccess(currentUser).color + '22',
+    color: getAccess(currentUser).color }}>
+    {getAccess(currentUser).icon} {getAccess(currentUser).label}
+  </div>
+
+[G] Add new route for branches (Owner only):
+  <Route path="/branches" element={
+    currentUser?.role === 'owner'
+      ? <BranchManagementScreen
+          branches={branches}
+          onCreateBranch={onCreateBranch}
+          onUpdateBranch={onUpdateBranch}
+          onDeleteBranch={onDeleteBranch}
+          onSwitchBranch={onSwitchBranch}
+          currentUser={currentUser}
+          isDark={isDark}
+          users={users}
+        />
+      : <Navigate to="/dashboard" replace />
+  } />
+
+[H] ROUTE GUARD — Wrap the Routes section with permission checking:
+  For each route, verify canAccessRoute(currentUser, routeId).
+  If user tries to access unauthorized route → redirect to /dashboard.
+  Add this as a component:
+
+  function ProtectedRoute({ routeId, currentUser, children }) {
+    if (!canAccessRoute(currentUser, routeId)) {
+      return <Navigate to="/dashboard" replace />;
+    }
+    return children;
+  }
+
+  Then wrap each route:
+  <Route path="/finance" element={
+    <ProtectedRoute routeId="finance" currentUser={currentUser}>
+      <FinanceHub {...allProps} />
+    </ProtectedRoute>
+  } />
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 5 — OWNER DASHBOARD (create: ms/ms/components/OwnerDashboard.jsx)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+This is the god-mode dashboard. Only renders when currentUser.role === 'owner'.
+
+LAYOUT:
+
+  ── HEADER ──
+  "Good [morning/afternoon], [name] 👑"
+  "You're overseeing [N] branches across your organization."
+  Top-right: [+ New Branch] button
+
+  ── GLOBAL KPI BAR (6 cards) ──
+  All computed across ALL branches:
+  • Total Employees | Total Clients | Active Projects
+  • Total Revenue (this month) | Overdue Invoices | Open Tasks
+
+  ── BRANCH CARDS GRID (responsive: 3-col desktop, 2-col tablet, 1-col mobile) ──
+  Each branch card:
+
+    <div style={{ background:'var(--surface)', border:'2px solid ' + branch.color + '33',
+      borderLeft:'4px solid ' + branch.color, borderRadius:20, padding:24,
+      cursor:'pointer', transition:'all .2s' }}
+      onClick={() => { onSwitchBranch(branch.id); navigate('/dashboard'); }}>
+
+      {/* Branch Header */}
+      <div style={{ display:'flex', justifyContent:'space-between', marginBottom:16 }}>
+        <div>
+          <div style={{ fontSize:10, fontWeight:900, color: branch.color,
+            textTransform:'uppercase', letterSpacing:1, marginBottom:4 }}>
+            {branch.code} • {branch.location}
+          </div>
+          <div style={{ fontSize:20, fontWeight:900 }}>{branch.name}</div>
+          <div style={{ fontSize:12, color:'var(--text-muted)', marginTop:2 }}>
+            Admin: {branch.adminName}
+          </div>
+        </div>
+        <div style={{ width:48, height:48, borderRadius:16, display:'flex',
+          alignItems:'center', justifyContent:'center', fontSize:24,
+          background: branch.color + '15' }}>
+          {branch.logo || '🏢'}
+        </div>
+      </div>
+
+      {/* Branch Stats mini-grid */}
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(2, 1fr)', gap:10, marginBottom:16 }}>
+        {[
+          { label:'Employees',    val: branchEmployees.length,  icon:'👥' },
+          { label:'Clients',      val: branchClients.length,    icon:'🏢' },
+          { label:'Active Tasks', val: branchActiveTasks,       icon:'✅' },
+          { label:'Revenue',      val: '₹'+branchRevenue,       icon:'💰' },
+        ].map(stat => (
+          <div style={{ background:'var(--surface-2)', borderRadius:12, padding:'10px 12px' }}>
+            <div style={{ fontSize:11, color:'var(--text-muted)' }}>{stat.icon} {stat.label}</div>
+            <div style={{ fontSize:16, fontWeight:800, marginTop:4 }}>{stat.val}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Health Bar */}
+      <div>
+        <div style={{ display:'flex', justifyContent:'space-between', fontSize:11,
+          color:'var(--text-muted)', marginBottom:4 }}>
+          <span>Branch Health</span>
+          <span style={{ fontWeight:700, color: healthScore>70 ? '#10b981' : healthScore>40 ? '#f59e0b' : '#ef4444' }}>
+            {healthScore}%
+          </span>
+        </div>
+        <div style={{ height:6, background:'var(--border)', borderRadius:3, overflow:'hidden' }}>
+          <div style={{ height:'100%', borderRadius:3, width: healthScore+'%',
+            background: healthScore>70 ? '#10b981' : healthScore>40 ? '#f59e0b' : '#ef4444',
+            transition:'width .6s ease' }} />
+        </div>
+      </div>
+
+      {/* Action Buttons */}
+      <div style={{ display:'flex', gap:8, marginTop:16 }}>
+        <button onClick={e => { e.stopPropagation(); onSwitchBranch(branch.id); navigate('/dashboard'); }}
+          style={{ flex:1, padding:'8px', background: branch.color, color:'#fff',
+            border:'none', borderRadius:10, fontWeight:700, fontSize:12, cursor:'pointer' }}>
+          Enter Branch →
+        </button>
+        <button onClick={e => { e.stopPropagation(); setEditingBranch(branch); }}
+          style={{ padding:'8px 12px', background:'var(--surface-2)',
+            border:'1px solid var(--border)', borderRadius:10, cursor:'pointer' }}>
+          ⚙
+        </button>
+      </div>
+    </div>
+
+  ── CROSS-BRANCH ANALYTICS SECTION ──
+  recharts BarChart showing Revenue by Branch (last 3 months)
+  recharts PieChart showing Employee distribution by branch
+  Recent Activity feed: last 20 activities across ALL branches
+
+  ── BRANCH HEALTH SCORE ALGORITHM ──
+  Compute per branch (0–100):
+    + 30 pts: active projects with progress > 50%
+    + 20 pts: tasks completed this week / total tasks
+    + 20 pts: no overdue invoices
+    + 20 pts: employee attendance > 80%
+    + 10 pts: branch has been active < 90 days without issues
+    score = weighted average, capped 0–100
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 6 — BRANCH MANAGEMENT SCREEN (create: ms/ms/components/BranchManagementScreen.jsx)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Route: /branches (owner only)
+
+LIST VIEW:
+  Page title: "Branch Management" + [+ New Branch] button
+  Table/grid of all branches:
+    Branch Name | Code | Location | Admin | Employees | Status | Actions
+
+CREATE BRANCH DRAWER:
+  Section 1 — Branch Info:
+    Branch Name* (text)
+    Branch Code* (text, max 5 chars, uppercase — e.g. "MUM")
+    Location (text — city/address)
+    Branch Color (color picker — 8 presets + custom)
+    Branch Logo/Emoji (emoji picker or emoji text input)
+    Description (textarea)
+
+  Section 2 — Branch Admin Account (create admin automatically):
+    Admin Full Name*
+    Admin Email*
+    Admin Password* (min 8 chars, shown with toggle)
+    Admin Phone (optional)
+    (On save: creates Firebase Auth user + Firestore user doc with role:'admin')
+
+  Section 3 — Branch Settings:
+    Currency (₹ / $ / £)
+    Timezone
+    Default Working Hours (e.g. 9:00 AM – 6:00 PM)
+    Weekly Off Days (checkboxes: Mon–Sun)
+
+  Sticky Footer: [Cancel] [Create Branch + Admin →]
+
+EDIT BRANCH DRAWER:
+  Same fields but pre-filled. Does NOT change admin password.
+  Has [Deactivate Branch] danger button.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 7 — BRANCH SELECTOR ON ALL FORMS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Build a reusable <BranchTag> component to show which branch a record belongs to:
+
+  function BranchTag({ branchId, branches }) {
+    const branch = branches?.find(b => b.id === branchId);
+    if (!branch) return null;
+    return (
+      <span style={{ padding:'2px 8px', borderRadius:20, fontSize:10, fontWeight:800,
+        background: branch.color + '15', color: branch.color,
+        border: '1px solid ' + branch.color + '30', whiteSpace:'nowrap' }}>
+        {branch.code || branch.name}
+      </span>
+    );
+  }
+
+Add <BranchTag> to these list items (only visible to owner):
+  - Task cards (show which branch the task belongs to)
+  - Project cards
+  - Invoice list rows
+  - Employee list rows
+  - Client list rows
+  - Expense cards
+
+On CREATE forms (when owner is logged in and viewing all branches), add a
+Branch Selector field:
+  <div style={fieldWrap}>
+    <label style={labelStyle}>Branch *</label>
+    <select value={form.branchId} onChange={e=>setForm({...f, branchId:e.target.value})} style={inputStyle}>
+      <option value="">-- Select Branch --</option>
+      {branches.filter(b=>b.isActive).map(b => (
+        <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
+      ))}
+    </select>
+  </div>
+
+Add this BranchSelector to:
+  - CreateTaskModal
+  - Project create form (ProjectsScreen)
+  - Create Invoice / Purchase / Quotation (FinanceHub)
+  - Create Employee (EmployeeManagementScreen / Register)
+  - Create Client (ClientsScreen)
+  - Add Expense (FinanceHub — ExpensesModule)
+  (Only render when currentUser.role === 'owner' && !activeBranchId)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 8 — DASHBOARD ROUTING BY ROLE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+In MainApp.jsx, update the /dashboard route:
+
+  <Route path="/dashboard" element={
+    (() => {
+      const role = currentUser?.role;
+      if (role === 'owner')       return <OwnerDashboard {...commonProps} branches={branches} onSwitchBranch={onSwitchBranch} />;
+      if (role === 'admin')       return <DashboardScreen {...commonProps} />;
+      if (role === 'team_leader') return <DashboardScreen {...commonProps} />;
+      if (role === 'employee')    return <EmployeeDashboardScreen {...commonProps} />;
+      if (role === 'client')      return <ClientPortal {...commonProps} />;
+      return <DashboardScreen {...commonProps} />;
+    })()
+  } />
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 9 — DATA FILTERING IN EXISTING SCREENS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+In each of these screens, add filtering using the access control engine.
+Import { filterTasksForUser, filterProjectsForUser, filterFinanceForUser }
+from '../utils/accessControl'.
+
+TasksScreenV2.jsx:
+  Replace the tasks array with:
+  const visibleTasks = useMemo(() => filterTasksForUser(tasks, currentUser), [tasks, currentUser]);
+  Use visibleTasks instead of tasks throughout.
+
+ProjectsScreen.jsx:
+  const visibleProjects = useMemo(() => filterProjectsForUser(projects, currentUser), [projects, currentUser]);
+
+FinanceHub.jsx / InvoiceScreen.jsx:
+  const visibleInvoices = useMemo(() => filterFinanceForUser(invoices, currentUser), [invoices, currentUser]);
+
+EmployeeManagementScreen.jsx:
+  Update the employee filter:
+  const employees = users.filter(u => {
+    if (!['admin','owner'].includes(currentUser?.role)) return false; // only admin/owner sees this
+    if (u.role === 'client' || u.role === 'owner') return false;
+    if (u.id === currentUser.id) return false;
+    // Team leader sees only own team
+    if (currentUser.role === 'team_leader') return u.teamId === currentUser.teamId;
+    return true;
+  });
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 10 — EMPLOYEE CREATION WITH BRANCH + ROLE SELECTION
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+In EmployeeManagementScreen.jsx (Recruit Member form) — add these fields:
+
+  Role Selection (prominent, shown as clickable cards):
+    [🎯 Team Leader] [👤 Employee]
+    (Admin can only create team_leader or employee)
+    (Owner can create any role including admin — via BranchManagementScreen)
+
+  Branch (only visible to Owner):
+    Dropdown of active branches
+
+  Team (if role = team_leader or employee):
+    Text input: team name / team ID
+
+  When saving, store:
+    role: selectedRole,
+    branchId: selectedBranchId || currentUser.branchId,
+    branchName: selectedBranchName || currentUser.branchName,
+    ownerId: currentUser.ownerId || currentUser.id,
+    adminId: currentUser.role === 'admin' ? currentUser.id : selectedBranchAdminId,
+    teamId: teamId (if applicable)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 11 — SETTINGS SCREEN: OWNER ACCOUNT CREATION
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+In SettingsScreen.jsx, add an "Account Ownership" section (visible only if
+currentUser.role === 'admin' or there is no owner set yet):
+
+  "Upgrade to Owner Account"
+  Explanation: "Owner accounts can manage multiple branches, create admins,
+  and see cross-branch analytics."
+
+  Form:
+    Company Name, Owner Name, Owner Email, Password
+    On submit:
+      1. Create Firebase Auth user (secondary app pattern)
+      2. Write to Firestore "owners" collection
+      3. Write to Firestore "users" collection with role: 'owner'
+      4. Create a branch document for the current admin's workspace
+      5. Update existing admin user: ownerId = newOwnerId
+
+Also add "Admin Accounts" section for admin-created sub-admins (existing feature).
+And "Team Leaders" section for creating team_leader accounts.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 12 — FILES TO CREATE / MODIFY
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+CREATE (3 new files):
+  ms/ms/utils/accessControl.js              ← full RBAC engine (Part 2)
+  ms/ms/components/OwnerDashboard.jsx       ← god-mode dashboard (Part 5)
+  ms/ms/components/BranchManagementScreen.jsx ← branch CRUD UI (Part 6)
+
+MODIFY (5 existing files):
+  ms/ms/App.jsx                ← Parts 3A–3G (data layer + branch queries)
+  ms/ms/components/MainApp.jsx ← Parts 4A–4H (nav + routing + branch switcher)
+  ms/ms/components/EmployeeManagementScreen.jsx ← Part 9 + Part 10 (filter + role/branch fields)
+  ms/ms/components/TasksScreenV2.jsx        ← Part 9 (filterTasksForUser)
+  ms/ms/components/ProjectsScreen.jsx       ← Part 9 (filterProjectsForUser)
+  ms/ms/components/SettingsScreen.jsx       ← Part 11 (owner creation section)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 13 — QUALITY CHECKLIST
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+✅ accessControl.js exports: ROLES, ACCESS_MATRIX, getAccess, can,
+   canAccessRoute, getDataScope, filterTasksForUser, filterProjectsForUser,
+   filterFinanceForUser
+
+✅ Owner dashboard shows all branches as cards with health scores
+✅ Owner branch switcher in sidebar (dropdown select)
+✅ Branch tag <BranchTag> appears on all list items for owner view
+✅ Branch selector on create forms (owner only)
+✅ Sidebar nav is 100% permission-driven — no hardcoded role checks
+✅ Role badge shown in top bar for all users
+✅ /branches route protected (owner only, redirects others to /dashboard)
+✅ All existing routes wrapped in <ProtectedRoute>
+✅ Tasks filtered by filterTasksForUser on TasksScreenV2
+✅ Projects filtered by filterProjectsForUser on ProjectsScreen
+✅ Finance/Invoices filtered by filterFinanceForUser
+✅ Employee list filters out clients and owner, respects team_leader scope
+✅ Create Branch auto-creates admin Firebase Auth account (secondary app pattern)
+✅ New employees get branchId, ownerId, adminId, teamId
+✅ All new Firestore documents include branchId + ownerId
+✅ Backward compat: existing docs without branchId still work via adminId fallback
+✅ Owner queryByAdmin uses ownerId for global view, specific adminId for branch view
+✅ Dashboard routes by role: Owner→OwnerDashboard, Admin→DashboardScreen,
+   Employee→EmployeeDashboardScreen, Client→ClientPortal
+✅ Settings screen has "Create Owner Account" + "Create Admin" + "Create Team Leader"
+✅ Branch health score algorithm implemented (0–100)
+✅ No existing functionality broken — all changes additive or guard-wrapped
+
+╔══════════════════════════════════════════════════════════════════════════════╗
+║  END OF PROMPT                                                              ║
+║  3 files to CREATE + 6 files to MODIFY                                     ║
+║  Result: Full 5-tier RBAC + multi-branch architecture on QMEX              ║
+╚══════════════════════════════════════════════════════════════════════════════╝

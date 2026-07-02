@@ -1,0 +1,216 @@
+================================================================================
+QMEX ANTIGRAVITY FIX PROMPT — V3
+Generated: 2026-03-27
+Scope: Remaining open issues after health check verification
+All 25 prior fixes confirmed live. This prompt covers the 3 remaining items.
+================================================================================
+
+CONTEXT
+-------
+Stack: React 18.3.1 + Firebase 11 (Firestore/Auth) + Vite 5 + React Router DOM 7
+Project root: ms/ms/
+All files below are relative to ms/ms/
+
+================================================================================
+FIX 1 OF 3 — CRITICAL
+File: ms/ms/App.jsx
+Issue: localStorage.setItem("qmex_portal_data") serialises entire Firestore
+       collections (employees, tasks, reports, projects, clients, finance,
+       leaves) into a single localStorage key. On a real tenant this easily
+       exceeds 5 MB → QuotaExceededError crashes the portal-open flow silently.
+================================================================================
+
+LOCATE this block (around line 5395–5407):
+
+  const portalData = {
+    employees: employees || [],
+    tasks: tasks || [],
+    reports: reports || [],
+    projects: projects || [],
+    clients: clients || [],
+    finance: finance || [],
+    leaves: leaves || [],
+    adminId: currentAdminId
+  };
+  localStorage.setItem("qmex_portal_data", JSON.stringify(portalData));
+  localStorage.setItem("qmex_portal_ts", Date.now().toString());
+  window.open("/portal.html", "_blank");
+
+REPLACE WITH (wrap in try/catch + use sessionStorage + truncate large arrays):
+
+  const portalData = {
+    employees: (employees || []).slice(0, 200),
+    tasks: (tasks || []).slice(0, 500),
+    reports: (reports || []).slice(0, 100),
+    projects: (projects || []).slice(0, 200),
+    clients: (clients || []).slice(0, 200),
+    finance: (finance || []).slice(0, 200),
+    leaves: (leaves || []).slice(0, 200),
+    adminId: currentAdminId
+  };
+  try {
+    sessionStorage.setItem("qmex_portal_data", JSON.stringify(portalData));
+    sessionStorage.setItem("qmex_portal_ts", Date.now().toString());
+  } catch (e) {
+    console.warn("Portal data too large for sessionStorage, using minimal set", e);
+    try {
+      sessionStorage.setItem("qmex_portal_data", JSON.stringify({
+        employees: (employees || []).slice(0, 50),
+        tasks: (tasks || []).slice(0, 100),
+        reports: [],
+        projects: (projects || []).slice(0, 50),
+        clients: (clients || []).slice(0, 50),
+        finance: [],
+        leaves: (leaves || []).slice(0, 50),
+        adminId: currentAdminId
+      }));
+      sessionStorage.setItem("qmex_portal_ts", Date.now().toString());
+    } catch (e2) {
+      console.error("Cannot open portal — storage unavailable", e2);
+      alert("Unable to open portal: storage quota exceeded. Please refresh and try again.");
+      return;
+    }
+  }
+  window.open("/portal.html", "_blank");
+
+WHY: sessionStorage is per-tab (no cross-session leak), cleared automatically
+     when the tab closes, and has its own 5–10 MB quota separate from
+     localStorage. The .slice() caps prevent single-tenant overflows.
+
+ALSO: Find every consumer of "qmex_portal_data" (likely in portal.html or a
+      ClientPortal component) and update it to read from sessionStorage:
+
+  BEFORE: localStorage.getItem("qmex_portal_data")
+  AFTER:  sessionStorage.getItem("qmex_portal_data")
+
+  BEFORE: localStorage.getItem("qmex_portal_ts")
+  AFTER:  sessionStorage.getItem("qmex_portal_ts")
+
+================================================================================
+FIX 2 OF 3 — MEDIUM
+File: ms/ms/components/MainApp.jsx
+Issue: On mobile, when the sidebar slides open (isMenuOpen=true) there is no
+       backdrop/overlay behind it. Users can see content underneath but cannot
+       tap outside the sidebar to close it — they must navigate to a screen
+       which is confusing UX. Also no aria-hidden on the main content when
+       sidebar is open (screen readers read both simultaneously).
+================================================================================
+
+LOCATE the mobile sidebar <aside> element (around line 222):
+
+  <aside className={`glass ${layout.isMobile ? (isMenuOpen ? "slide-in-left" : "slide-out-left") : ""}`} style={{
+    ...
+    left: layout.isMobile ? (isMenuOpen ? 0 : -280) : 0,
+    ...
+  }}>
+
+STEP A — Add a backdrop element BEFORE the <aside>:
+Insert this immediately before the <aside> opening tag:
+
+  {layout.isMobile && isMenuOpen && (
+    <div
+      aria-hidden="true"
+      onClick={() => setIsMenuOpen(false)}
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(0,0,0,0.45)",
+        zIndex: 199,
+        backdropFilter: "blur(2px)",
+      }}
+    />
+  )}
+
+STEP B — Ensure the <aside> has a higher z-index than the backdrop.
+On the <aside> style, confirm or set: zIndex: 200
+(The backdrop is 199 so the sidebar renders on top.)
+
+STEP C — Add aria-hidden to main content area when sidebar is open on mobile.
+Find the main <main> or content wrapper element (the div/main that wraps all
+screen content to the right of the sidebar). Add:
+
+  aria-hidden={layout.isMobile && isMenuOpen ? "true" : undefined}
+
+STEP D — Add aria-label to the sidebar <aside>:
+
+  aria-label="Main navigation"
+
+EXPECTED RESULT: On mobile, tapping the dark overlay closes the sidebar.
+Screen readers will not read the background content while sidebar is open.
+
+================================================================================
+FIX 3 OF 3 — LOW
+File: ms/ms/components/InventoryScreen.jsx
+Issue: form.history log list uses array index as React key (line ~196).
+       If log entries are ever deleted or reordered, React will produce
+       incorrect diffs and show stale rendered content.
+================================================================================
+
+LOCATE (around line 195):
+
+  {form.history?.map((log, idx) => (
+    <div key={idx} style={{ ... }}>
+
+REPLACE WITH (use log.timestamp + log.by as a stable composite key):
+
+  {form.history?.map((log, idx) => (
+    <div key={log.timestamp ? `${log.timestamp}-${log.by || idx}` : idx} style={{ ... }}>
+
+WHY: log.timestamp + log.by gives a stable, unique key per entry so React
+     reconciliation works correctly if entries are sorted or removed.
+
+================================================================================
+VERIFICATION — run these checks after applying all 3 fixes
+================================================================================
+
+CHECK 1 — sessionStorage swap confirmed:
+  grep -n "sessionStorage" ms/ms/App.jsx
+  # Should show: sessionStorage.setItem("qmex_portal_data", ...)
+  # Should NOT show: localStorage.setItem("qmex_portal_data", ...)
+
+CHECK 2 — Try/catch wrapping portal data save:
+  grep -n "try {" ms/ms/App.jsx | grep -A2 "portal"
+  # Should show the try/catch block around sessionStorage.setItem
+
+CHECK 3 — Mobile backdrop present:
+  grep -n "backdrop\|rgba(0,0,0,0.45)\|inset: 0" ms/ms/components/MainApp.jsx
+  # Should return at least 1 match
+
+CHECK 4 — InventoryScreen stable key:
+  grep -n "log.timestamp" ms/ms/components/InventoryScreen.jsx
+  # Should return 1 match in the history map
+
+CHECK 5 — Babel parse all modified files (no syntax errors):
+  node -e "
+  const {parse}=require('@babel/parser');
+  const fs=require('fs');
+  ['ms/ms/App.jsx','ms/ms/components/MainApp.jsx','ms/ms/components/InventoryScreen.jsx']
+  .forEach(f=>{
+    try{parse(fs.readFileSync(f,'utf8'),{sourceType:'module',plugins:['jsx']});console.log('OK:',f);}
+    catch(e){console.log('FAIL:',f,e.message.split('\n')[0]);}
+  });"
+  # All 3 should print OK
+
+================================================================================
+SUMMARY
+================================================================================
+
+  FIX 1 — App.jsx: Replace localStorage with sessionStorage for portal data,
+           add .slice() caps, wrap in try/catch with graceful fallback.
+           Prevents QuotaExceededError on large tenants. CRITICAL.
+
+  FIX 2 — MainApp.jsx: Add tap-outside-to-close backdrop overlay for mobile
+           sidebar. Add aria-hidden on main content + aria-label on aside.
+           Fixes mobile UX + screen reader accessibility. MEDIUM.
+
+  FIX 3 — InventoryScreen.jsx: Replace key={idx} with stable composite key
+           using log.timestamp + log.by in history log list. LOW.
+
+After these 3 fixes, the QMEX codebase will have 0 critical issues,
+0 security holes, and 0 known data integrity bugs. The only remaining
+item is the long-term App.jsx architectural refactor (5,684 lines →
+context providers) which is a separate major sprint.
+
+================================================================================
+END OF PROMPT
+================================================================================

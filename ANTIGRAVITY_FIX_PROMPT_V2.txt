@@ -1,0 +1,540 @@
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  QMEX MANAGEMENT SYSTEM — REMAINING FIXES (V2)
+  Paste this entire prompt and fix every issue exactly as described.
+  Project root: ms/ms/   All paths are relative to ms/ms/
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+IMPORTANT CONTEXT — what is already fixed (DO NOT TOUCH these):
+  ✅ Firestore rules: users self-escalation guard (affectedKeys)
+  ✅ Firestore rules: reports, documents, notifications, attendance
+  ✅ File upload: size + MIME validation in SettingsScreen
+  ✅ localStorage: qmex_users removed from App.jsx
+  ✅ setTimeout cleanup: messageTimerRef in App.jsx
+  ✅ ChatScreen: displayedMessages + availableMentions wrapped in useMemo
+  ✅ Leave approval: writeBatch (atomic)
+  ✅ Task creation: taskBatch (atomic)
+  ✅ deleteProject: taskTracker cascade added
+  ✅ FinanceHub: date comparison uses new Date()
+  ✅ LeaveScreen: approving state + disabled button
+  ✅ ContentCalendarScreen: clientName guard
+  ✅ AttendanceSheet: Saturday + Sunday highlighted
+  ✅ ProjectCard: .filter(Boolean) on assignee Set
+  ✅ FinanceHub: invoice validation before submit
+  ✅ accessControl.js: redundant branchId removed
+  ✅ Dead files deleted: BarChart.jsx, PieChart.jsx, ClockInOut.jsx
+  ✅ Modal.jsx: now uses CSS variables (var(--bg), var(--border))
+  ✅ AnnouncementsScreen.jsx: fully implemented component
+
+════════════════════════════════════════════════════════════════════
+SECTION 1 — FIRESTORE SECURITY (1 remaining rule gap)
+════════════════════════════════════════════════════════════════════
+
+── FIX F1: messages create rule is open to all authenticated users ──
+FILE: firestore.rules
+CURRENT CODE (around line 227):
+  match /messages/{messageId} {
+    allow read: if isSignedIn() && (
+      isOwner()
+      || resource.data.from == request.auth.uid
+      || resource.data.to == request.auth.uid
+      || isSameBranch(resource.data.adminId)
+    );
+    allow create: if isSignedIn();
+    allow update: if isSignedIn() && (
+      resource.data.to == request.auth.uid
+      || isAdminOrOwner()
+    );
+    allow delete: if isSignedIn() && isAdminOrOwner();
+  }
+
+PROBLEM: allow create: if isSignedIn() means ANY authenticated user can post
+  a chat message into ANY branch's channels, including other companies' data.
+  A client from Branch A can inject messages into Branch B's chat.
+
+FIX — replace the entire match block with:
+  match /messages/{messageId} {
+    allow read: if isSignedIn() && (
+      isOwner()
+      || resource.data.from == request.auth.uid
+      || resource.data.to == request.auth.uid
+      || isSameBranch(resource.data.adminId)
+    );
+    allow create: if isSignedIn() && (
+      request.resource.data.from == request.auth.uid
+      && isSameBranch(request.resource.data.adminId)
+    );
+    allow update: if isSignedIn() && (
+      resource.data.to == request.auth.uid
+      || isAdminOrOwner()
+    );
+    allow delete: if isSignedIn() && isAdminOrOwner();
+  }
+
+════════════════════════════════════════════════════════════════════
+SECTION 2 — REACT KEYS (index keys → stable keys)
+════════════════════════════════════════════════════════════════════
+
+React keys must be stable unique values, not array indices. Using index keys
+causes React to re-mount DOM nodes unnecessarily on reorder/delete/insert.
+For <option> elements mapping over a string array, use the string value as
+the key — it IS unique by definition.
+
+── FIX K1: InventoryScreen — skeleton grid uses index key ──
+FILE: components/InventoryScreen.jsx
+FIND:
+  {[...Array(9)].map((_, i) => <div key={i} .../>)}
+FIX — these are 9 static decorative cells. Use stable index strings:
+  {[...Array(9)].map((_, i) => <div key={`grid-cell-${i}`} .../>)}
+  (Index keys are acceptable ONLY for completely static, non-reorderable lists.)
+
+── FIX K2: OwnerDashboard — Recharts Cell uses index key ──
+FILE: components/OwnerDashboard.jsx
+FIND (around line 405):
+  {empDistData.map((d, i) => <Cell key={i} fill={d.color} />)}
+FIX — use the department/label as key (it's unique):
+  {empDistData.map((d) => <Cell key={d.name || d.label || d.color} fill={d.color} />)}
+
+── FIX K3: AnalyticsScreen — skeleton loaders use index key ──
+FILE: components/AnalyticsScreen.jsx
+FIND (around line 230):
+  {[1, 2, 3, 4, 5, 6].map(i => <div key={i} .../>)}
+FIX — already uses the value itself (1-6), which is stable. This is fine as-is.
+  Leave this one alone.
+
+── FIX K4: All <option> keys — strings used as keys are fine ──
+FILES: components/FinanceHub.jsx, AuditLogScreen.jsx, InventoryScreen.jsx,
+       BranchManagementScreen.jsx, EmployeeManagementScreen.jsx, etc.
+FIND patterns like:
+  {EXPENSE_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+  {modules.map(m => <option key={m} value={m}>{m}</option>)}
+STATUS: These are already correct — string value as key is stable and unique.
+  DO NOT change these.
+
+════════════════════════════════════════════════════════════════════
+SECTION 3 — INPUT VALIDATION (maxLength on critical fields)
+════════════════════════════════════════════════════════════════════
+
+Without maxLength, a user can paste a 1MB string into a text input and
+crash the Firestore write (1MB document limit). Add maxLength to all
+user-facing text inputs that write to Firestore.
+
+── FIX M1: Password inputs — no maxLength ──
+FILE: App.jsx
+FIND all instances of:
+  type="password"
+There are 2 occurrences (around lines 2767 and 5278).
+ADD to each: maxLength={128}
+
+── FIX M2: CreateTaskModal — title and description inputs ──
+FILE: components/CreateTaskModal.jsx
+FIND the task title input (type="text") and the description textarea.
+ADD:
+  - To the title input: maxLength={120}
+  - To the description textarea: maxLength={2000}
+
+── FIX M3: User creation form — name, email, username inputs ──
+FILE: App.jsx
+LOCATION: The create user / employee form (around lines 2605-2625).
+  Find the inputs for name, email, username/login.
+ADD:
+  - name input: maxLength={80}
+  - email input: maxLength={120}
+  - username input: maxLength={50}
+  - salary input (type="number"): min={0} max={9999999}
+
+── FIX M4: ChatScreen message textarea ──
+FILE: components/ChatScreen.jsx
+FIND the message input textarea (used to type and send chat messages).
+ADD: maxLength={4000}
+This prevents a single message from exceeding Firestore document limits.
+
+════════════════════════════════════════════════════════════════════
+SECTION 4 — ACCESSIBILITY (ARIA on modals + keyboard navigation)
+════════════════════════════════════════════════════════════════════
+
+── FIX A1: Modal.jsx — shared modal component missing ARIA ──
+FILE: components/Modal.jsx
+CURRENT CODE (the outer backdrop div and inner content div):
+  <div style={{ position: "fixed", inset: 0, ... }} onClick={onClose}>
+    <div style={{ background: "var(--bg)", ... }} onClick={e => e.stopPropagation()} className="scale-in custom-scrollbar">
+
+FIX — add role and aria attributes to the inner content div, and aria-hidden
+  to the backdrop. Also add Escape key handler:
+
+  Change the outer backdrop div to:
+    <div
+      style={{ position: "fixed", inset: 0, ... }}
+      onClick={onClose}
+      aria-hidden="true"
+    >
+
+  Change the inner content div to:
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      style={{ background: "var(--bg)", ... }}
+      onClick={e => e.stopPropagation()}
+      className="scale-in custom-scrollbar"
+      onKeyDown={e => e.key === 'Escape' && onClose()}
+      tabIndex={-1}
+    >
+
+  Also add aria-label to the close button:
+    <button aria-label="Close dialog" style={{ ... }} onClick={onClose}>×</button>
+
+── FIX A2: CreateTaskModal.jsx — modal missing ARIA ──
+FILE: components/CreateTaskModal.jsx
+FIND the outer backdrop div (position: fixed, zIndex: 1000).
+FIND the inner modal content div.
+ADD to the inner div:
+  role="dialog"
+  aria-modal="true"
+  aria-label="Create New Task"
+ADD to the close/cancel button (if any):
+  aria-label="Close"
+ADD Escape key handler to the outer backdrop div's onKeyDown:
+  onKeyDown={e => e.key === 'Escape' && onClose?.()}
+
+── FIX A3: TaskDetailModal.jsx — modal missing ARIA ──
+FILE: components/TaskDetailModal.jsx
+FIND the outer backdrop div (position: fixed, zIndex: 1000).
+FIND the inner content div.
+ADD to inner div:
+  role="dialog"
+  aria-modal="true"
+  aria-label="Task Details"
+ADD to the × close button:
+  aria-label="Close task details"
+
+── FIX A4: Sidebar navigation — div items not keyboard accessible ──
+FILE: components/MainApp.jsx
+FIND the sidebar navigation items. They are rendered as <div> elements
+  with onClick handlers. Keyboard-only users cannot Tab to them.
+
+FIND patterns like:
+  <div onClick={() => navigate('/...')} style={{ ... }}>
+
+For each navigation item div, add:
+  tabIndex={0}
+  role="button"
+  onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && navigate('/...')}
+
+  IMPORTANT: match the same navigate path that is in the onClick.
+  Do this for ALL sidebar navigation items — every route link in the sidebar.
+
+── FIX A5: Form error messages — not linked to inputs ──
+FILE: components/CreateTaskModal.jsx
+FIND error message elements (red text below inputs, rendered when validation
+  fails). They look like:
+  {errors.title && <span style={{ color: '#ef4444' }}>{errors.title}</span>}
+
+FIX — link each error to its input via aria-describedby:
+  1. Add an id to each error span: id="title-error", id="desc-error", etc.
+  2. Add aria-describedby to each input pointing to its error id:
+     aria-describedby={errors.title ? "title-error" : undefined}
+  3. Add role="alert" to each error span so screen readers announce it:
+     <span id="title-error" role="alert" style={{ color: '#ef4444' }}>
+       {errors.title}
+     </span>
+
+════════════════════════════════════════════════════════════════════
+SECTION 5 — PERFORMANCE OPTIMIZATIONS
+════════════════════════════════════════════════════════════════════
+
+── FIX P1: App.jsx — no useCallback on any handler function ──
+FILE: App.jsx
+PROBLEM: 278 arrow functions are recreated on every render. Every child
+  component that receives a handler as a prop re-renders because the function
+  reference is always new. App.jsx has 0 useCallback usages.
+
+FIX — wrap the most-called handlers in useCallback. Add useCallback import
+  if not already present (check line 1: it IS already imported).
+
+  Wrap these specific handlers (they are passed as props to many children):
+
+  FIND the onUpdateTaskStatus function:
+    const onUpdateTaskStatus = async (taskId, newStatus) => { ... };
+  WRAP with:
+    const onUpdateTaskStatus = useCallback(async (taskId, newStatus) => { ... },
+      [tasks, currentUser, currentAdminId]);  // use actual deps from function body
+
+  FIND the notifyUser function:
+    const notifyUser = async (targetUserId, data) => { ... };
+  WRAP with:
+    const notifyUser = useCallback(async (targetUserId, data) => { ... },
+      [currentAdminId, users, currentUser]);
+
+  FIND the logAction function:
+    const logAction = async (action, module, details, targetId) => { ... };
+  WRAP with:
+    const logAction = useCallback(async (action, module, details, targetId) => { ... },
+      [currentAdminId, currentUser]);
+
+  NOTE: Only wrap these 3 for now. Do not attempt to wrap all 278 functions —
+  that requires a full architecture refactor.
+
+── FIX P2: Lazy load route-level components with React.lazy ──
+FILE: components/MainApp.jsx
+PROBLEM: All screen components are statically imported, loading the full
+  bundle for every user regardless of role. A client loading /client downloads
+  the entire admin dashboard.
+
+FIX — convert the top 5 heaviest screen imports to lazy:
+  Replace static imports at the top of the file:
+    import AnalyticsScreen from './AnalyticsScreen';
+    import FinanceHub from './FinanceHub';
+    import OwnerDashboard from './OwnerDashboard';
+    import GeneralReportsScreen from './GeneralReportsScreen';
+    import AuditLogScreen from './AuditLogScreen';
+
+  WITH lazy imports:
+    const AnalyticsScreen = React.lazy(() => import('./AnalyticsScreen'));
+    const FinanceHub = React.lazy(() => import('./FinanceHub'));
+    const OwnerDashboard = React.lazy(() => import('./OwnerDashboard'));
+    const GeneralReportsScreen = React.lazy(() => import('./GeneralReportsScreen'));
+    const AuditLogScreen = React.lazy(() => import('./AuditLogScreen'));
+
+  THEN wrap the entire return statement's Routes with a Suspense boundary.
+  Find the outermost <Routes> element and wrap it:
+    <React.Suspense fallback={
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center',
+        height: '100%', color: 'var(--text-muted)', fontSize: 14 }}>
+        Loading...
+      </div>
+    }>
+      <Routes>
+        ...existing routes...
+      </Routes>
+    </React.Suspense>
+
+════════════════════════════════════════════════════════════════════
+SECTION 6 — BUG FIXES (edge cases found in latest audit)
+════════════════════════════════════════════════════════════════════
+
+── FIX B1: InventoryScreen placeholder skeleton crash on empty state ──
+FILE: components/InventoryScreen.jsx
+FIND the [...Array(9)].map skeleton grid (around line 355).
+CURRENT: {[...Array(9)].map((_, i) => <div key={i} .../>)}
+FIX: Already stable — just update key to be descriptive (see K1 above).
+
+── FIX B2: OwnerDashboard — Pie chart Cell key uses index ──
+FILE: components/OwnerDashboard.jsx
+FIND all .map() calls that render <Cell key={i}> for Recharts.
+There are 2 occurrences (around lines 378 and 405).
+FIX both:
+  Line ~378: {taskStatusData.map((d, i) => <Cell key={i} fill={d.color} />)}
+  REPLACE: {taskStatusData.map((d) => <Cell key={d.name} fill={d.color} />)}
+
+  Line ~405: {empDistData.map((d, i) => <Cell key={i} fill={d.color} />)}
+  REPLACE: {empDistData.map((d) => <Cell key={d.name} fill={d.color} />)}
+
+── FIX B3: App.jsx — automation engine deps include data arrays ──
+FILE: App.jsx
+FIND the second automation useEffect (the one that starts the interval,
+  not the one that updates the ref). Verify its dependency array is:
+  }, [currentAdminId, currentUser?.id]);
+
+STATUS: Already fixed — line 756 shows correct deps. Leave alone.
+
+── FIX B4: Task status can transition from done back to pending ──
+FILE: App.jsx
+LOCATION: The onUpdateTaskStatus function (around line 1397).
+CURRENT:
+  const onUpdateTaskStatus = async (taskId, newStatus) => {
+    const t = tasks.find(x => x.id === taskId);
+    await updateDoc(doc(db, 'tasks', taskId), { status: newStatus });
+    ...
+  };
+
+PROBLEM: No transition validation. A completed task can go back to pending,
+  bypassing QA and audit trail integrity.
+
+FIX — add a state machine check at the top of the function:
+  const VALID_TRANSITIONS = {
+    'pending':     ['in-progress', 'done'],
+    'in-progress': ['done', 'pending', 'on-hold'],
+    'on-hold':     ['in-progress', 'pending'],
+    'done':        ['in-progress'],  // allow re-open but require explicit intent
+  };
+  const currentStatus = t?.status || 'pending';
+  const allowed = VALID_TRANSITIONS[currentStatus] || [];
+  if (!allowed.includes(newStatus)) {
+    console.warn(`Invalid transition: ${currentStatus} → ${newStatus}`);
+    return; // silently reject invalid transitions
+  }
+
+── FIX B5: Timezone-naive date for attendance "today" check ──
+FILE: App.jsx
+FIND the attendance functions that compute "today's date" using:
+  new Date().toISOString().split('T')[0]
+  OR: new Date().toLocaleDateString(...)
+
+STATUS: Check if any attendance date comparison uses local time that could
+  mismatch across timezones. If so, standardize all "today" computations to:
+  const todayUTC = new Date().toISOString().split('T')[0]; // Always YYYY-MM-DD UTC
+
+  Search for getTimeString(), formatDate(), or any date used as an attendance key.
+  Replace any new Date().toLocaleDateString() used as a Firestore document key
+  with new Date().toISOString().split('T')[0] so keys are consistent across timezones.
+
+════════════════════════════════════════════════════════════════════
+SECTION 7 — MOBILE RESPONSIVENESS
+════════════════════════════════════════════════════════════════════
+
+── FIX R1: Modals overflow on mobile — hardcoded pixel widths ──
+FILES: components/TaskDetailModal.jsx, components/FinanceHub.jsx (inner modals)
+FIND inner modal content divs with hardcoded width like:
+  style={{ ..., width: '500px' }}
+  style={{ ..., width: '440px' }}
+  style={{ ..., width: '600px' }}
+
+FIX — replace hardcoded width with responsive pattern:
+  width: '100%', maxWidth: '500px'  (use whatever the original width was as maxWidth)
+
+  This makes modals full-width on phones but capped on desktop.
+  IMPORTANT: Also add to the outer backdrop div:
+  padding: '16px'
+  so content doesn't touch the screen edges on mobile.
+
+── FIX R2: MainApp sidebar — no mobile collapse ──
+FILE: components/MainApp.jsx
+FIND the sidebar div. It currently has a hardcoded width (around 240-280px)
+  with no responsive behaviour.
+
+FIX — add a minimal mobile sidebar toggle:
+  1. At the top of the MainApp component, add:
+     const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  2. Find where the sidebar width is set. Add a conditional:
+     width: sidebarOpen ? (existing width) : 0
+     overflow: 'hidden'
+     transition: 'width 0.25s ease'
+
+  3. Add a hamburger button that toggles sidebarOpen. Place it in the top
+     bar (header area). The button should only show on small screens — add
+     a CSS class or inline check using window.innerWidth < 768.
+
+  IMPORTANT: Do not break the existing desktop layout. The toggle is additive.
+
+════════════════════════════════════════════════════════════════════
+SECTION 8 — CODE QUALITY POLISH
+════════════════════════════════════════════════════════════════════
+
+── FIX Q1: App.jsx line 2979/4900/5233 — setTimeout uses ref but ref not
+           declared in all component scopes ──
+FILE: App.jsx
+VERIFY that messageTimerRef is accessible in all 3 locations where it is used.
+  If any location is inside a nested function component (like ProfileScreen which
+  starts around line 4868), the ref must be declared INSIDE that component, not
+  in the outer App component scope.
+
+CHECK: Search for all 3 uses of messageTimerRef.current. For each one:
+  - If it's inside a standalone function component (e.g. ProfileScreen, RegisterEmployee),
+    add const messageTimerRef = useRef(null); at the top of THAT component.
+  - If it's in the main App component body, the single ref is fine.
+
+── FIX Q2: Remove the console.warn in onUpdateTaskStatus invalid transition ──
+After adding the state machine in B4 above, the console.warn should become
+  a proper user notification if the transition is being attempted by the UI
+  (not automation). Keep it as console.warn only — do not alert() the user.
+
+── FIX Q3: auditLog create rule — add adminId field requirement ──
+FILE: firestore.rules
+FIND (around line 265):
+  match /auditLog/{logId} {
+    allow read: if isSignedIn() && isAdminOrOwner();
+    allow create: if isSignedIn();
+    allow update, delete: if false;
+  }
+
+FIX — restrict creates to users writing their own branch's logs:
+  allow create: if isSignedIn() && (
+    request.resource.data.adminId == getUserData().adminId
+    || isOwner()
+  );
+
+════════════════════════════════════════════════════════════════════
+VERIFICATION — Run after all fixes complete
+════════════════════════════════════════════════════════════════════
+
+Run this node script from the ms/ms/ directory:
+
+node -e "
+const parser = require('@babel/parser');
+const fs = require('fs');
+const files = [
+  'App.jsx',
+  'components/MainApp.jsx',
+  'components/Modal.jsx',
+  'components/CreateTaskModal.jsx',
+  'components/TaskDetailModal.jsx',
+  'components/ChatScreen.jsx',
+  'components/InventoryScreen.jsx',
+  'components/OwnerDashboard.jsx',
+  'components/SettingsScreen.jsx',
+  'components/FinanceHub.jsx',
+];
+let pass=0,fail=0;
+files.forEach(f => {
+  try {
+    const code = fs.readFileSync(f,'utf8');
+    parser.parse(code, { sourceType:'module', plugins:['jsx'] });
+    console.log('✅', f);
+    pass++;
+  } catch(e) {
+    console.log('❌', f, '-', e.message.split('\n')[0]);
+    fail++;
+  }
+});
+console.log(pass + ' pass / ' + fail + ' fail');
+"
+
+Then verify these 5 specific checks:
+
+1. Messages rule fixed:
+   grep -A3 'match /messages' firestore.rules | grep "allow create"
+   → Must show: allow create: if isSignedIn() && ( NOT just isSignedIn()
+
+2. auditLog rule fixed:
+   grep -A4 'match /auditLog' firestore.rules | grep "allow create"
+   → Must show adminId condition, not bare isSignedIn()
+
+3. Modal ARIA added:
+   grep -n 'role="dialog"' components/Modal.jsx components/CreateTaskModal.jsx components/TaskDetailModal.jsx
+   → Must return matches in all 3 files
+
+4. maxLength on password inputs:
+   grep -n 'type="password"' App.jsx | grep -c maxLength
+   → Must return 2
+
+5. React.lazy imports:
+   grep -n 'React.lazy' components/MainApp.jsx
+   → Must return 5 lines (AnalyticsScreen, FinanceHub, OwnerDashboard, GeneralReportsScreen, AuditLogScreen)
+
+════════════════════════════════════════════════════════════════════
+TECH STACK + KEY PATTERNS (read before starting)
+════════════════════════════════════════════════════════════════════
+
+Stack: React 18.3.1 + Firebase 11.10.0 (Firestore + Auth) + Vite 5 + React Router DOM 7
+State: 125 useState in App.jsx (monolith — do not attempt to refactor this)
+Imports already available in App.jsx:
+  - writeBatch, increment, setDoc, updateDoc, deleteDoc (firebase/firestore)
+  - useState, useEffect, useRef, useCallback, useMemo (react) ← useCallback IS imported
+Firestore rule helpers already defined at top of firestore.rules:
+  - getUserData() — reads caller's user doc
+  - isOwner() / isAdmin() / isAdminOrOwner()
+  - isSameBranch(adminId) — branch scope check
+CSS variables in use: var(--bg), var(--surface), var(--border), var(--text),
+  var(--text-muted), var(--accent), var(--glass)
+Role hierarchy: owner > admin > team_leader > employee > client
+Key field: adminId = branch partition key on every Firestore document
+
+Priority order: Fix Section 1 first (security), then 6 (bugs), then 3 (maxLength),
+  then 4 (ARIA), then 5 (performance), then 7 (mobile), then 8 (polish).
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+END — 24 fixes total across 12 files
+Priority: Security (F1, Q3) → Bugs (B1-B5) → Inputs (M1-M4) →
+          Accessibility (A1-A5) → Performance (P1-P2) → Mobile (R1-R2)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

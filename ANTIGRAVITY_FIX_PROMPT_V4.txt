@@ -1,0 +1,645 @@
+================================================================================
+QMEX ANTIGRAVITY FIX PROMPT — V4
+Generated: 2026-03-27
+Scope: App.jsx architectural refactor — monolith → React Context providers
+Status: All prior fixes (V1–V3) confirmed live. This is the final sprint.
+================================================================================
+
+CONTEXT
+-------
+Stack: React 18.3.1 + Firebase 11 + Vite 5 + React Router DOM 7
+Project root: ms/ms/
+All paths below are relative to ms/ms/
+
+THE PROBLEM
+-----------
+App.jsx is 5,705 lines with 124 useState hooks. It passes 143 props down to
+<MainApp>. Every single state change (a notification arriving, a task updating,
+a user typing) re-renders the ENTIRE component tree including screens that don't
+use that data. This makes the app slow on low-end devices and impossible to
+maintain.
+
+THE FIX: Split App.jsx into 6 focused React Context providers. Each screen only
+re-renders when its own context changes.
+
+================================================================================
+STEP 1 — CREATE: ms/ms/context/AppContext.jsx
+The root context — auth, currentUser, isDark, settings, isOnline, branches
+================================================================================
+
+Create file: ms/ms/context/AppContext.jsx
+
+Content:
+--------
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import { auth, db } from '../firebase';
+import { onAuthStateChanged } from 'firebase/auth';
+import { doc, getDoc, onSnapshot, collection, query, where } from 'firebase/firestore';
+
+const AppContext = createContext(null);
+
+export function AppProvider({ children }) {
+  const [currentUser, setCurrentUser] = useState(null);
+  const [currentAdminId, setCurrentAdminId] = useState(null);
+  const [isDark, setIsDark] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("qmex_isDark")) || false; } catch { return false; }
+  });
+  const [settings, setSettings] = useState({});
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [branches, setBranches] = useState([]);
+  const [activeBranchId, setActiveBranchId] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  useEffect(() => {
+    localStorage.setItem("qmex_isDark", JSON.stringify(isDark));
+  }, [isDark]);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => { window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); };
+  }, []);
+
+  // Auth listener — move existing onAuthStateChanged logic here from App.jsx
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (firebaseUser) {
+        const snap = await getDoc(doc(db, "users", firebaseUser.uid));
+        if (snap.exists()) {
+          const userData = { id: firebaseUser.uid, ...snap.data() };
+          setCurrentUser(userData);
+          setCurrentAdminId(userData.adminId || userData.id);
+        }
+      } else {
+        setCurrentUser(null);
+        setCurrentAdminId(null);
+      }
+      setIsLoading(false);
+    });
+    return unsub;
+  }, []);
+
+  // Settings listener — move from App.jsx
+  useEffect(() => {
+    if (!currentAdminId) return;
+    const unsub = onSnapshot(doc(db, "settings", currentAdminId), (snap) => {
+      if (snap.exists()) setSettings(snap.data());
+    });
+    return unsub;
+  }, [currentAdminId]);
+
+  // Branches listener — move from App.jsx
+  useEffect(() => {
+    if (!currentAdminId) return;
+    const unsub = onSnapshot(
+      query(collection(db, "branches"), where("ownerId", "==", currentAdminId)),
+      (snap) => setBranches(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+    );
+    return unsub;
+  }, [currentAdminId]);
+
+  const value = {
+    currentUser, setCurrentUser,
+    currentAdminId,
+    isDark, setIsDark,
+    settings, setSettings,
+    isOnline,
+    branches, setBranches,
+    activeBranchId, setActiveBranchId,
+    isLoading,
+    errorMsg, setErrorMsg,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export const useApp = () => {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used within AppProvider');
+  return ctx;
+};
+
+
+================================================================================
+STEP 2 — CREATE: ms/ms/context/DataContext.jsx
+All Firestore collection data — users, tasks, projects, leaves, etc.
+================================================================================
+
+Create file: ms/ms/context/DataContext.jsx
+
+Content:
+--------
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import { db } from '../firebase';
+import { collection, onSnapshot, query, where, orderBy, limit } from 'firebase/firestore';
+import { useApp } from './AppContext';
+
+const DataContext = createContext(null);
+
+export function DataProvider({ children }) {
+  const { currentAdminId } = useApp();
+
+  const [users, setUsers] = useState([]);
+  const [tasks, setTasks] = useState([]);
+  const [projects, setProjects] = useState([]);
+  const [leaves, setLeaves] = useState([]);
+  const [reports, setReports] = useState([]);
+  const [announcements, setAnnouncements] = useState([]);
+  const [messages, setMessages] = useState([]);
+  const [attendanceRecords, setAttendanceRecords] = useState([]);
+  const [shoots, setShoots] = useState([]);
+  const [contentCalendar, setContentCalendar] = useState([]);
+  const [onboarding, setOnboarding] = useState([]);
+  const [taskTemplates, setTaskTemplates] = useState([]);
+  const [documents, setDocuments] = useState([]);
+  const [customDocs, setCustomDocs] = useState([]);
+  const [approvals, setApprovals] = useState([]);
+  const [automations, setAutomations] = useState([]);
+  const [projectTemplates, setProjectTemplates] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [dbNotifications, setDbNotifications] = useState([]);
+  const [loginRecords, setLoginRecords] = useState([]);
+  const [calendarConfig, setCalendarConfig] = useState({});
+  const [taskLimit, setTaskLimit] = useState(50);
+
+  // Wire up each collection's onSnapshot listener here, all scoped to currentAdminId.
+  // Move the existing listeners from App.jsx useEffect blocks verbatim.
+  // Pattern for each:
+  useEffect(() => {
+    if (!currentAdminId) return;
+    const q = query(collection(db, "users"), where("adminId", "==", currentAdminId));
+    return onSnapshot(q, snap => setUsers(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
+  }, [currentAdminId]);
+
+  useEffect(() => {
+    if (!currentAdminId) return;
+    const q = query(collection(db, "tasks"), where("adminId", "==", currentAdminId), orderBy("createdAt", "desc"), limit(taskLimit));
+    return onSnapshot(q, snap => setTasks(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
+  }, [currentAdminId, taskLimit]);
+
+  // ... repeat for all other collections following the same pattern ...
+  // (projects, leaves, reports, announcements, messages, attendanceRecords,
+  //  shoots, contentCalendar, onboarding, taskTemplates, documents, customDocs,
+  //  approvals, automations, projectTemplates, auditLogs, dbNotifications,
+  //  loginRecords, calendarConfig)
+
+  const value = {
+    users, setUsers,
+    tasks, setTasks,
+    projects, setProjects, setLeaves,
+    leaves,
+    reports, setReports,
+    announcements,
+    messages,
+    attendanceRecords,
+    shoots,
+    contentCalendar,
+    onboarding,
+    taskTemplates,
+    documents,
+    customDocs,
+    approvals,
+    automations,
+    projectTemplates,
+    auditLogs,
+    dbNotifications,
+    loginRecords,
+    calendarConfig,
+    taskLimit, setTaskLimit,
+  };
+
+  return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
+}
+
+export const useData = () => {
+  const ctx = useContext(DataContext);
+  if (!ctx) throw new Error('useData must be used within DataProvider');
+  return ctx;
+};
+
+
+================================================================================
+STEP 3 — CREATE: ms/ms/context/ActionsContext.jsx
+All write/mutation functions — createTask, updateUser, approveLeave, etc.
+================================================================================
+
+Create file: ms/ms/context/ActionsContext.jsx
+
+Content:
+--------
+import React, { createContext, useContext, useCallback } from 'react';
+import { db } from '../firebase';
+import { doc, setDoc, updateDoc, deleteDoc, writeBatch, increment, collection } from 'firebase/firestore';
+import { useApp } from './AppContext';
+import { useData } from './DataContext';
+import { useNotifications } from './NotificationsContext';
+
+const ActionsContext = createContext(null);
+
+export function ActionsProvider({ children }) {
+  const { currentUser, currentAdminId } = useApp();
+  const { tasks, users } = useData();
+  const { notifyUser, logAction } = useNotifications();
+
+  // Move ALL handler functions from App.jsx here verbatim, wrapped in useCallback.
+  // Group them by domain:
+
+  // --- TASKS ---
+  const createTask = useCallback(async (taskData) => {
+    // Move existing createTask logic from App.jsx
+  }, [currentUser, currentAdminId, notifyUser, logAction]);
+
+  const onUpdateTask = useCallback(async (taskId, updates) => {
+    // Move existing onUpdateTask logic from App.jsx
+  }, [currentUser, logAction]);
+
+  const onUpdateTaskStatus = useCallback(async (taskId, newStatus) => {
+    // Move existing onUpdateTaskStatus logic (with VALID_TRANSITIONS) from App.jsx
+    const VALID_TRANSITIONS = {
+      pending: ['in_progress', 'cancelled'],
+      in_progress: ['done', 'pending', 'cancelled'],
+      done: ['in_progress'],
+      cancelled: ['pending'],
+    };
+    // ... rest of existing logic ...
+  }, [currentUser, logAction, notifyUser]);
+
+  const onDeleteTask = useCallback(async (taskId) => {
+    // Move existing onDeleteTask logic from App.jsx
+  }, [logAction]);
+
+  // --- USERS ---
+  const createUser = useCallback(async (userData) => { /* ... */ }, [currentAdminId, logAction]);
+  const onUpdateUser = useCallback(async (userId, updates) => { /* ... */ }, [logAction]);
+  const deleteUser = useCallback(async (userId) => { /* ... */ }, [logAction]);
+
+  // --- LEAVES ---
+  const approveLeave = useCallback(async (leaveId) => { /* writeBatch logic */ }, [currentUser, logAction]);
+  const markLeaveAsLOP = useCallback(async (leaveId) => { /* ... */ }, [currentUser, logAction]);
+
+  // --- FINANCE ---
+  const createInvoice = useCallback(async (data) => { /* ... */ }, [currentAdminId, logAction]);
+  const updateInvoice = useCallback(async (id, updates) => { /* ... */ }, [logAction]);
+  const deleteInvoice = useCallback(async (id) => { /* ... */ }, [logAction]);
+  // ... createPurchase, updatePurchase, deletePurchase ...
+  // ... createQuotation, updateQuotation, deleteQuotation ...
+  // ... createExpense, updateExpense, deleteExpense, approveExpense ...
+  // ... recordPayment, deletePayment ...
+  // ... createVendor, updateVendor, deleteVendor ...
+  // ... addTransaction, updateTransaction, deleteTransaction ...
+
+  // --- PROJECTS ---
+  const createProject = useCallback(async (data) => { /* ... */ }, [currentAdminId, logAction]);
+  const updateProject = useCallback(async (id, updates) => { /* ... */ }, [logAction]);
+  const deleteProject = useCallback(async (id) => { /* ... */ }, [logAction]);
+
+  // --- INVENTORY ---
+  const createInventory = useCallback(async (data) => { /* ... */ }, [currentAdminId, logAction]);
+  const updateInventory = useCallback(async (id, updates) => { /* ... */ }, [logAction]);
+  const deleteInventory = useCallback(async (id) => { /* ... */ }, [logAction]);
+
+  // --- ATTENDANCE ---
+  const markAttendance = useCallback(async (data) => { /* ... */ }, [currentAdminId, logAction]);
+
+  // --- SHOOTS / CONTENT ---
+  const createShoot = useCallback(async (data) => { /* ... */ }, [currentAdminId, logAction]);
+  const updateShoot = useCallback(async (id, updates) => { /* ... */ }, [logAction]);
+  const deleteShoot = useCallback(async (id) => { /* ... */ }, [logAction]);
+  const createContent = useCallback(async (data) => { /* ... */ }, [currentAdminId, logAction]);
+  const updateContent = useCallback(async (id, updates) => { /* ... */ }, [logAction]);
+  const deleteContent = useCallback(async (id) => { /* ... */ }, [logAction]);
+
+  // --- DOCUMENTS / APPROVALS / AUTOMATIONS ---
+  const createDocument = useCallback(async (data) => { /* ... */ }, [currentAdminId, logAction]);
+  const updateDocument = useCallback(async (id, updates) => { /* ... */ }, [logAction]);
+  const deleteDocument = useCallback(async (id) => { /* ... */ }, [logAction]);
+  // ... customDocs, approvals, automations, projectTemplates, onboarding ...
+
+  // --- BRANCHES ---
+  const createBranch = useCallback(async (data) => { /* ... */ }, [currentAdminId, logAction]);
+  const updateBranch = useCallback(async (id, updates) => { /* ... */ }, [logAction]);
+  const deleteBranch = useCallback(async (id) => { /* ... */ }, [logAction]);
+  const switchBranch = useCallback((id) => { /* ... */ }, []);
+
+  // --- REPORTS / SETTINGS ---
+  const submitReport = useCallback(async (data) => { /* ... */ }, [currentAdminId, logAction]);
+  const submitGeneralReport = useCallback(async (data) => { /* ... */ }, [currentAdminId, logAction]);
+  const saveCalendarConfig = useCallback(async (config) => { /* ... */ }, [currentAdminId]);
+
+  // --- AUTH ---
+  const handleLogout = useCallback(async () => {
+    // Move existing handleLogout logic
+  }, [currentUser, logAction]);
+
+  const value = {
+    createTask, onUpdateTask, onUpdateTaskStatus, onDeleteTask,
+    createUser, onUpdateUser, deleteUser,
+    approveLeave, markLeaveAsLOP,
+    createInvoice, updateInvoice, deleteInvoice,
+    createPurchase, updatePurchase, deletePurchase,
+    createQuotation, updateQuotation, deleteQuotation,
+    createExpense, updateExpense, deleteExpense, approveExpense,
+    recordPayment, deletePayment,
+    createVendor, updateVendor, deleteVendor,
+    addTransaction, updateTransaction, deleteTransaction,
+    createProject, updateProject, deleteProject,
+    createInventory, updateInventory, deleteInventory,
+    markAttendance,
+    createShoot, updateShoot, deleteShoot,
+    createContent, updateContent, deleteContent,
+    createDocument, updateDocument, deleteDocument,
+    createCustomDoc, updateCustomDoc, deleteCustomDoc,
+    createApproval, updateApproval, deleteApproval,
+    createAutomation, updateAutomation, deleteAutomation,
+    createProjectTemplate, updateProjectTemplate, deleteProjectTemplate,
+    createOnboarding, updateOnboarding, deleteOnboarding,
+    createBranch, updateBranch, deleteBranch, switchBranch,
+    submitReport, submitGeneralReport, saveCalendarConfig,
+    handleLogout,
+    loadMoreTasks: () => setTaskLimit(prev => prev + 50),
+    loadMoreInvoices: () => {}, // wire up similarly
+  };
+
+  return <ActionsContext.Provider value={value}>{children}</ActionsContext.Provider>;
+}
+
+export const useActions = () => {
+  const ctx = useContext(ActionsContext);
+  if (!ctx) throw new Error('useActions must be used within ActionsProvider');
+  return ctx;
+};
+
+
+================================================================================
+STEP 4 — CREATE: ms/ms/context/NotificationsContext.jsx
+notifyUser, logAction, markNotificationAsRead, markRead, sendMessage, createAnnouncement
+================================================================================
+
+Create file: ms/ms/context/NotificationsContext.jsx
+
+Content:
+--------
+import React, { createContext, useContext, useCallback } from 'react';
+import { db } from '../firebase';
+import { doc, setDoc, updateDoc, collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { useApp } from './AppContext';
+
+const NotificationsContext = createContext(null);
+
+export function NotificationsProvider({ children }) {
+  const { currentUser, currentAdminId } = useApp();
+
+  const notifyUser = useCallback(async (targetUserId, data) => {
+    // Move existing notifyUser logic from App.jsx verbatim
+  }, [currentAdminId]);
+
+  const logAction = useCallback(async (action, module, details, targetId) => {
+    // Move existing logAction logic from App.jsx verbatim
+  }, [currentUser, currentAdminId]);
+
+  const markNotificationAsRead = useCallback(async (notifId) => {
+    // Move existing markNotificationAsRead logic from App.jsx verbatim
+  }, []);
+
+  const markRead = useCallback(async (messageId) => {
+    // Move existing markRead logic from App.jsx verbatim
+  }, [currentUser]);
+
+  const sendMessage = useCallback(async (text, toUserId, adminId) => {
+    // Move existing sendMessage logic from App.jsx verbatim
+  }, [currentUser, currentAdminId]);
+
+  const createAnnouncement = useCallback(async (data) => {
+    // Move existing createAnnouncement logic from App.jsx verbatim
+  }, [currentAdminId, logAction]);
+
+  const value = { notifyUser, logAction, markNotificationAsRead, markRead, sendMessage, createAnnouncement };
+
+  return <NotificationsContext.Provider value={value}>{children}</NotificationsContext.Provider>;
+}
+
+export const useNotifications = () => {
+  const ctx = useContext(NotificationsContext);
+  if (!ctx) throw new Error('useNotifications must be used within NotificationsProvider');
+  return ctx;
+};
+
+
+================================================================================
+STEP 5 — UPDATE: ms/ms/main.jsx
+Wrap <App /> with all providers in the correct dependency order
+================================================================================
+
+LOCATE the existing main.jsx content. It currently renders something like:
+  ReactDOM.createRoot(...).render(<App />)
+
+REPLACE the render call with:
+
+  import { AppProvider } from './context/AppContext';
+  import { NotificationsProvider } from './context/NotificationsContext';
+  import { DataProvider } from './context/DataContext';
+  import { ActionsProvider } from './context/ActionsContext';
+
+  ReactDOM.createRoot(document.getElementById('root')).render(
+    <React.StrictMode>
+      <AppProvider>
+        <NotificationsProvider>
+          <DataProvider>
+            <ActionsProvider>
+              <App />
+            </ActionsProvider>
+          </DataProvider>
+        </NotificationsProvider>
+      </AppProvider>
+    </React.StrictMode>
+  );
+
+ORDER MATTERS: AppProvider → NotificationsProvider → DataProvider → ActionsProvider
+(each inner provider can use hooks from outer providers)
+
+
+================================================================================
+STEP 6 — UPDATE: ms/ms/App.jsx
+Strip all state, listeners, and handlers that moved to context. Keep only:
+- Login routing logic (which screen to show based on currentUser.role)
+- The <MainApp> render
+- The salary calculator (lines ~2351–2360, these are local UI state — fine to keep)
+================================================================================
+
+After removing all state/listeners/handlers that moved to context:
+
+1. Import from context at the top of App.jsx:
+   import { useApp } from './context/AppContext';
+   import { useData } from './context/DataContext';
+   import { useActions } from './context/ActionsContext';
+   import { useNotifications } from './context/NotificationsContext';
+
+2. Replace the 124 useState declarations at the top of App.jsx with:
+   const { currentUser, currentAdminId, isDark, setIsDark, settings, setSettings,
+           isOnline, branches, activeBranchId, setActiveBranchId, isLoading, errorMsg } = useApp();
+   const { users, setUsers, tasks, setTasks, projects, setProjects, leaves, setLeaves,
+           reports, setReports, announcements, messages, attendanceRecords, shoots,
+           contentCalendar, onboarding, taskTemplates, documents, customDocs,
+           approvals, automations, projectTemplates, auditLogs, dbNotifications,
+           loginRecords, calendarConfig, taskLimit } = useData();
+   const { createTask, onUpdateTask, onUpdateTaskStatus, onDeleteTask, createUser,
+           onUpdateUser, deleteUser, approveLeave, markLeaveAsLOP, handleLogout,
+           /* ... all action functions ... */ } = useActions();
+   const { notifyUser, logAction, markNotificationAsRead, markRead, sendMessage,
+           createAnnouncement } = useNotifications();
+
+3. Remove all useEffect blocks that set up Firestore listeners (they moved to DataContext.jsx)
+
+4. Remove all handler function definitions (they moved to ActionsContext.jsx)
+
+5. Keep the JSX render: login routing + <MainApp ... /> call
+
+TARGET: App.jsx should be ~300 lines after this refactor (down from 5,705).
+
+
+================================================================================
+STEP 7 — UPDATE: ms/ms/components/MainApp.jsx
+Replace 143 prop destructures with useContext hooks
+================================================================================
+
+CURRENT (receives 143 props):
+  export default function MainApp({ currentUser, users, tasks, ... 140 more props }) {
+
+REPLACE WITH:
+  import { useApp } from '../context/AppContext';
+  import { useData } from '../context/DataContext';
+  import { useActions } from '../context/ActionsContext';
+  import { useNotifications } from '../context/NotificationsContext';
+
+  export default function MainApp() {
+    const { currentUser, isDark, setIsDark, settings, isOnline, branches,
+            activeBranchId, setActiveBranchId } = useApp();
+    const { users, tasks, projects, leaves, reports, announcements, messages,
+            attendanceRecords, shoots, contentCalendar, onboarding,
+            taskTemplates, documents, customDocs, approvals, automations,
+            projectTemplates, auditLogs, dbNotifications, loginRecords,
+            calendarConfig } = useData();
+    const { createTask, onUpdateTask, onUpdateTaskStatus, onDeleteTask, createUser,
+            onUpdateUser, deleteUser, approveLeave, markLeaveAsLOP, handleLogout,
+            /* ... */ } = useActions();
+    const { notifyUser, markRead, sendMessage, createAnnouncement } = useNotifications();
+
+    // All internal state (isMenuOpen, showNotifications, isSearchOpen, etc.) STAYS here
+
+Also remove the 143-prop destructure from ALL child screens that receive these
+as props, replacing each with the appropriate useContext hook. Priority screens:
+- TasksScreenV2.jsx (uses tasks, users, currentUser, onUpdateTaskStatus)
+- EmployeeManagementScreen.jsx (uses users, currentUser, onCreateUser, etc.)
+- LeaveScreen.jsx (uses leaves, currentUser, approveLeave, markLeaveAsLOP)
+- FinanceHub.jsx (uses invoices, expenses, payments, vendors, etc.)
+- ProjectsScreen.jsx (uses projects, tasks, users, createProject, etc.)
+- ChatScreen.jsx (uses messages, users, currentUser, sendMessage)
+
+
+================================================================================
+MIGRATION CHECKLIST — do in this exact order to avoid breaking the app
+================================================================================
+
+[ ] 1. Create ms/ms/context/ directory
+[ ] 2. Create AppContext.jsx — move auth + settings + branches listeners
+[ ] 3. Create NotificationsContext.jsx — move notifyUser, logAction, sendMessage
+[ ] 4. Create DataContext.jsx — move all onSnapshot listeners
+[ ] 5. Create ActionsContext.jsx — move all handler functions
+[ ] 6. Update main.jsx — wrap with providers in correct order
+[ ] 7. Update App.jsx — strip to ~300 lines, consume contexts
+[ ] 8. Update MainApp.jsx — remove 143-prop signature, consume contexts
+[ ] 9. Update top 6 child screens — consume contexts directly
+[ ] 10. Run: node -e "require('@babel/parser').parse(require('fs').readFileSync('App.jsx','utf8'),{sourceType:'module',plugins:['jsx']}); console.log('OK')"
+[ ] 11. Run dev server: npm run dev — verify no runtime errors in console
+[ ] 12. Test: login as employee, team_leader, admin, owner — each should see correct data
+
+
+================================================================================
+VERIFICATION — run after migration
+================================================================================
+
+CHECK 1 — Context files exist:
+  ls ms/ms/context/
+  # Should list: AppContext.jsx DataContext.jsx ActionsContext.jsx NotificationsContext.jsx
+
+CHECK 2 — App.jsx line count is dramatically reduced:
+  wc -l ms/ms/App.jsx
+  # Should be under 400 lines (was 5,705)
+
+CHECK 3 — No more 100+ prop MainApp:
+  grep -c "={" ms/ms/components/MainApp.jsx
+  # Should be under 20 (was 143)
+
+CHECK 4 — No loose useState for Firestore data in App.jsx:
+  grep -c "useState(\[\])" ms/ms/App.jsx
+  # Should be 0 (was 25+)
+
+CHECK 5 — Babel parse all context files + App.jsx:
+  node -e "
+  const {parse}=require('@babel/parser');
+  const fs=require('fs');
+  ['App.jsx',
+   'context/AppContext.jsx',
+   'context/DataContext.jsx',
+   'context/ActionsContext.jsx',
+   'context/NotificationsContext.jsx',
+   'components/MainApp.jsx'
+  ].forEach(f=>{
+    try{parse(fs.readFileSync(f,'utf8'),{sourceType:'module',plugins:['jsx']});console.log('OK:',f);}
+    catch(e){console.log('FAIL:',f,e.message.split('\n')[0]);}
+  });"
+  # All 6 should print OK
+
+
+================================================================================
+IMPORTANT NOTES FOR ANTIGRAVITY
+================================================================================
+
+1. DO NOT rewrite business logic — move it verbatim. The logic is tested and
+   working. Only restructure WHERE the code lives.
+
+2. The order of providers in main.jsx is critical:
+   AppProvider (outermost) → NotificationsProvider → DataProvider → ActionsProvider
+   Inner providers CAN import from outer providers via hooks.
+   Outer providers CANNOT import from inner providers.
+
+3. ActionsContext imports from NotificationsContext (needs notifyUser, logAction).
+   DataContext imports from AppContext (needs currentAdminId).
+   This is why the nesting order matters.
+
+4. Keep ALL internal UI state (isMenuOpen, showNotifications, activeTab, modals)
+   inside the component that owns it — don't put UI state in context.
+
+5. After migration, screens that previously got data via props will now call
+   useData() directly. This means they only re-render when THEIR data changes,
+   not when unrelated data changes elsewhere in the app.
+
+6. The salary calculator inside App.jsx (lines ~2351–2360, local useState for
+   baseSalary, attendance, performance, result) is a small inline component.
+   It can stay inside App.jsx or be extracted to components/SalaryCalculator.jsx.
+
+================================================================================
+SUMMARY
+================================================================================
+
+  This refactor converts the QMEX codebase from a single 5,705-line monolith
+  to a proper layered architecture:
+
+  main.jsx (providers)
+    └── App.jsx (~300 lines, routing only)
+         └── MainApp.jsx (layout + navigation, no props)
+              └── [all screens] (consume context directly)
+
+  Expected outcomes after migration:
+  - App.jsx: 5,705 lines → ~300 lines
+  - MainApp.jsx: 143 props → 0 props
+  - Re-render scope: entire app → only screens whose context changed
+  - Bundle: no change (context is runtime, not compile-time)
+  - Testability: each context can be mocked independently
+
+================================================================================
+END OF PROMPT — V4
+================================================================================

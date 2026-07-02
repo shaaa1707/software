@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">QMEX</string>
+    <string name="title_activity_main">QMEX</string>
+    <string name="package_name">com.nexus.qmex</string>
+    <string name="custom_url_scheme">com.nexus.qmex</string>
+</resources>

@@ -1,0 +1,238 @@
+================================================================================
+QMEX ANTIGRAVITY FIX PROMPT — V5
+Generated: 2026-03-28
+Scope: Context mismatch crashes — undefined function ReferenceErrors
+Root cause: After the context refactor, several components destructure functions
+            from the wrong context (useActions vs useNotifications) or use old
+            prop names that no longer exist as exports, causing runtime crashes.
+Priority: CRITICAL — these are "Something went wrong / X is not defined" crashes.
+================================================================================
+
+CONTEXT
+-------
+Stack: React 18.3.1 + Firebase 11 + Vite 5 + React Router DOM 7
+Project root: ms/ms/
+Contexts: AppContext, DataContext, ActionsContext, NotificationsContext
+
+BACKGROUND
+----------
+The app was refactored from prop-drilling (143 props into MainApp) to React Context.
+Some components were updated incorrectly — they destructure functions that don't
+exist under those names in the context, so the variable is undefined at runtime.
+When the user triggers one of those undefined functions (e.g. clicking a button),
+it throws a TypeError, the error boundary catches it, and ANY screen shows
+"Something went wrong." regardless of which screen the user is currently on.
+
+The confirmed crash: fetchAllComms (CommsScreen) — already patched.
+This prompt fixes ALL remaining mismatches found by code audit.
+
+================================================================================
+FIX 1 — ms/ms/components/CommsScreen.jsx (line 10)
+updateCommunication does not exist — ActionsContext exports updateCommLog
+================================================================================
+
+LOCATE:
+  const { updateCommunication } = useActions();
+
+REPLACE WITH:
+  const { updateCommLog: updateCommunication } = useActions();
+
+WHY: ActionsContext exports the function as `updateCommLog`. The destructure
+     rename `updateCommLog: updateCommunication` gives it the local name
+     `updateCommunication` so no other line in the file needs to change.
+
+================================================================================
+FIX 2 — ms/ms/components/MainApp.jsx (lines 110–137)
+Multiple functions destructured from useActions() that don't exist there
+================================================================================
+
+The current useActions() destructure in MainApp.jsx has 7 broken references:
+
+PROBLEM A: onCreateUser, onUpdateUser, onDeleteUser
+  ActionsContext exports: createUser, updateUser, deleteUser
+  MainApp destructures: onCreateUser, onUpdateUser, onDeleteUser (undefined)
+
+PROBLEM B: onDeleteTask
+  ActionsContext exports: deleteTask
+  MainApp destructures: onDeleteTask (undefined)
+
+PROBLEM C: onSubmitReport
+  Does not exist in ActionsContext at all (missing function — see Fix 3)
+  MainApp destructures: onSubmitReport (undefined)
+
+PROBLEM D: sendMessage: onSendMessage  AND  markRead: onMarkRead
+  These are exported by NotificationsContext, NOT ActionsContext
+  MainApp destructures both from useActions() — they come back undefined
+
+LOCATE the full useActions() block in MainApp.jsx (around line 110):
+  const {
+    handleLogout: onLogout, handleLogin, onCreateUser, onUpdateUser, onDeleteUser,
+    createTask: onCreateTask, onUpdateTaskStatus, onDeleteTask, onUpdateTask,
+    updateProject: onUpdateProject, onSubmitReport, createAnnouncement: onCreateAnnouncement,
+    sendMessage: onSendMessage, markRead: onMarkRead,
+    ... (rest of destructure)
+  } = useActions();
+
+REPLACE THE ENTIRE useActions() BLOCK WITH:
+
+  const {
+    handleLogout: onLogout, handleLogin,
+    createUser: onCreateUser, updateUser: onUpdateUser, deleteUser: onDeleteUser,
+    createTask: onCreateTask, onUpdateTaskStatus, deleteTask: onDeleteTask, onUpdateTask,
+    updateProject: onUpdateProject, submitReport: onSubmitReport,
+    createAnnouncement: onCreateAnnouncement,
+    createInvoice: onCreateInvoice, updateInvoice: onUpdateInvoice, deleteInvoice: onDeleteInvoice,
+    addTransaction: onAddTransaction, updateTransaction: onUpdateTransaction, deleteTransaction: onDeleteTransaction,
+    createPurchase: onCreatePurchase, updatePurchase: onUpdatePurchase, deletePurchase: onDeletePurchase,
+    createQuotation: onCreateQuotation, updateQuotation: onUpdateQuotation, deleteQuotation: onDeleteQuotation,
+    createExpense: onCreateExpense, updateExpense: onUpdateExpense, deleteExpense: onDeleteExpense, approveExpense: onApproveExpense,
+    recordPayment: onRecordPayment, deletePayment: onDeletePayment,
+    createVendor: onCreateVendor, updateVendor: onUpdateVendor, deleteVendor: onDeleteVendor,
+    createInventory: onCreateInventory, updateInventory: onUpdateInventory, deleteInventory: onDeleteInventory,
+    createTimeLog: onCreateTimeLog, updateTimeLog: onUpdateTimeLog, deleteTimeLog: onDeleteTimeLog,
+    markAttendance, approveLeave, markLeaveAsLOP, createProject: onCreateProject, deleteProject: onDeleteProject,
+    createShoot: onCreateShoot, updateShoot: onUpdateShoot, deleteShoot: onDeleteShoot,
+    createContent: onCreateContent, updateContent: onUpdateContent, deleteContent: onDeleteContent,
+    createOnboarding: onCreateOnboarding, updateOnboarding: onUpdateOnboarding, deleteOnboarding: onDeleteOnboarding,
+    saveCalendarConfig: onSaveCalendarConfig, onSubmitGeneralReport,
+    createDocument: onCreateDocument, updateDocument: onUpdateDocument, deleteDocument: onDeleteDocument,
+    createApproval: onCreateApproval, updateApproval: onUpdateApproval, deleteApproval: onDeleteApproval,
+    createAutomation: onCreateAutomation, updateAutomation: onUpdateAutomation, deleteAutomation: onDeleteAutomation,
+    createProjectTemplate: onCreateProjectTemplate, updateProjectTemplate: onUpdateProjectTemplate, deleteProjectTemplate: onDeleteProjectTemplate,
+    createBranch: onCreateBranch, updateBranch: onUpdateBranch, deleteBranch: onDeleteBranch,
+    switchBranch: onSwitchBranch
+  } = useActions();
+
+THEN find the useNotifications() destructure in the same file (near line 108):
+  const { markNotificationAsRead } = useNotifications();
+
+REPLACE WITH:
+  const { markNotificationAsRead, sendMessage: onSendMessage, markRead: onMarkRead } = useNotifications();
+
+================================================================================
+FIX 3 — ms/ms/context/ActionsContext.jsx
+Add missing submitReport function to the context value export
+================================================================================
+
+`onSubmitReport` is used in TasksScreenV2, MainApp, and TaskDetailModal to save
+a work report against a specific task. It does not exist in ActionsContext.
+
+LOCATE the `const value = {` block in context/ActionsContext.jsx.
+
+ADD this function definition BEFORE the value = { ... } block:
+
+  const submitReport = useCallback(async (taskId, reportText) => {
+    if (!taskId || !reportText?.trim()) return;
+    const reportId = 'rpt_' + Date.now();
+    await setDoc(doc(db, "reports", reportId), {
+      id: reportId,
+      taskId,
+      text: reportText.trim(),
+      submittedBy: currentUser?.id,
+      submittedByName: currentUser?.name || currentUser?.username || "User",
+      adminId: currentAdminId,
+      createdAt: new Date().toISOString(),
+    });
+    await logAction("Submitted Report", "Tasks", reportText.trim().slice(0, 80), taskId);
+  }, [currentUser, currentAdminId, logAction]);
+
+THEN add `submitReport` to the value object inside `const value = { ... }`:
+
+  FIND this line in the value object:
+    handleLogin, handleLogout, handleGoogleLogin, handleRegister, onUpdateTask, onUpdateTaskStatus, createTask,
+
+  ADD submitReport after createTask:
+    handleLogin, handleLogout, handleGoogleLogin, handleRegister, onUpdateTask, onUpdateTaskStatus, createTask, submitReport,
+
+================================================================================
+FIX 4 — ms/ms/components/TasksScreenV2.jsx (line ~24)
+onSubmitReport, onDeleteTask, onUpdateTaskStatus — name mismatches
+================================================================================
+
+LOCATE the useActions() destructure in TasksScreenV2.jsx:
+  const {
+    createTask: onCreateTask, onUpdateTaskStatus, onSubmitReport,
+    onUpdateTask, onCreateTimeLog, onUpdateTimeLog, onDeleteTask,
+  } = useActions();
+
+REPLACE WITH:
+  const {
+    createTask: onCreateTask, onUpdateTaskStatus, submitReport: onSubmitReport,
+    onUpdateTask, onCreateTimeLog, onUpdateTimeLog, deleteTask: onDeleteTask,
+  } = useActions();
+
+WHY: ActionsContext exports onUpdateTaskStatus (correct), onUpdateTask (correct),
+     createTimeLog/updateTimeLog/deleteTimeLog (correct with rename), but
+     exports deleteTask (not onDeleteTask) and submitReport (not onSubmitReport).
+
+================================================================================
+FIX 5 — ms/ms/components/AuditLogScreen.jsx (line ~10)
+logAction pulled from useActions — it's in useNotifications
+================================================================================
+
+LOCATE:
+  const { logAction: onLogAction } = useActions();
+
+REPLACE WITH:
+  const { logAction: onLogAction } = useNotifications();
+
+Also add the useNotifications import if not already present:
+  import { useNotifications } from '../context/NotificationsContext';
+
+================================================================================
+VERIFICATION — run after all 5 fixes
+================================================================================
+
+CHECK 1 — CommsScreen uses updateCommLog alias:
+  grep -n "updateCommLog\|updateCommunication" ms/ms/components/CommsScreen.jsx
+  # Should show: updateCommLog: updateCommunication  (line ~10)
+  # Should NOT show: bare updateCommunication in useActions destructure
+
+CHECK 2 — MainApp useActions has corrected names:
+  grep -n "createUser: onCreateUser\|deleteTask: onDeleteTask\|submitReport: onSubmitReport" ms/ms/components/MainApp.jsx
+  # Should show all 3 matches
+
+CHECK 3 — MainApp useNotifications includes sendMessage and markRead:
+  grep -n "sendMessage.*onSendMessage\|markRead.*onMarkRead" ms/ms/components/MainApp.jsx
+  # Should show inside useNotifications() destructure, NOT useActions()
+
+CHECK 4 — submitReport exists in ActionsContext value export:
+  grep -n "submitReport" ms/ms/context/ActionsContext.jsx
+  # Should show: definition (useCallback) + in value object
+
+CHECK 5 — AuditLogScreen uses useNotifications for logAction:
+  grep -n "logAction\|useNotifications\|useActions" ms/ms/components/AuditLogScreen.jsx
+  # Should show useNotifications for logAction, not useActions
+
+CHECK 6 — Babel parse all 5 modified files clean:
+  node -e "
+  const {parse}=require('@babel/parser');
+  const fs=require('fs');
+  [
+    'ms/ms/components/CommsScreen.jsx',
+    'ms/ms/components/MainApp.jsx',
+    'ms/ms/context/ActionsContext.jsx',
+    'ms/ms/components/TasksScreenV2.jsx',
+    'ms/ms/components/AuditLogScreen.jsx',
+  ].forEach(f=>{
+    try{parse(fs.readFileSync(f,'utf8'),{sourceType:'module',plugins:['jsx']});console.log('OK:',f);}
+    catch(e){console.log('FAIL:',f,e.message.split('\n')[0]);}
+  });"
+  # All 5 should print OK
+
+================================================================================
+SUMMARY OF ALL CRASHES FIXED
+================================================================================
+
+  FIX 1  CommsScreen: updateCommunication → updateCommLog alias     CRASH FIXED
+  FIX 2  MainApp: 7 wrong/missing context destructures corrected     CRASH FIXED
+  FIX 3  ActionsContext: submitReport function added to exports      CRASH FIXED
+  FIX 4  TasksScreenV2: deleteTask/submitReport names corrected      CRASH FIXED
+  FIX 5  AuditLogScreen: logAction moved to useNotifications         CRASH FIXED
+
+  After these fixes, no component will call undefined context functions.
+  The "Something went wrong / X is not defined" crashes will stop.
+
+================================================================================
+END OF PROMPT — V5
+================================================================================

@@ -1,0 +1,1018 @@
+================================================================================
+QMEX ANTIGRAVITY BUILD PROMPT — V7
+Generated: 2026-03-28
+Scope: Full build of 5-Tier Hierarchy + Profile Mind Map + Org Chart system
+Tasks: 8 build tasks (ownerId chain → ProtectedRoute → ProfileMindMap →
+       UniversalProfileScreen → OrgChartScreen → PeopleDirectory →
+       MainApp routes → V5 crash fixes)
+Priority: MAJOR FEATURE — this is the core organizational graph of QMEX
+================================================================================
+
+CONTEXT
+-------
+Stack: React 18.3.1 + Firebase 11 (Firestore/Auth) + Vite 5 + React Router DOM 7
+Project root: ms/ms/
+Contexts: AppContext, DataContext, ActionsContext, NotificationsContext
+
+ARCHITECTURE OVERVIEW
+---------------------
+The QMEX hierarchy is a 5-tier system:
+  Owner → Admin → Team Leader → Employee → Client
+
+Three Firestore fields link the entire tree:
+  ownerId    — Owner who created this branch (ALL non-owner users have this)
+  adminId    — Admin managing this user (admins self-reference: adminId = self.id)
+  teamLeaderId — Team Leader for this employee (employees only)
+
+ROLE COLORS (used consistently across all new components):
+  owner:        #f59e0b  (amber)
+  admin:        #8b5cf6  (purple)
+  team_leader:  #3b82f6  (blue)
+  employee:     #10b981  (green)
+  client:       #f43f5e  (rose)
+
+================================================================================
+BUILD 1 — ms/ms/context/DataContext.jsx
+Add queryByOwner function + owner-scoped users subscription
+================================================================================
+
+GOAL: When currentUser.role === 'owner', the owner needs to see ALL admins
+across all branches, not just users with adminId === owner.id (which returns nothing,
+since admins have adminId = self.id).
+
+LOCATE the DataContext.jsx file. Find where queryByAdmin is defined (or where
+Firestore subscriptions are set up inside a useEffect).
+
+ADD this new function:
+
+  const queryByOwner = useCallback(async (collectionName, ownerId) => {
+    const q = query(
+      collection(db, collectionName),
+      where('ownerId', '==', ownerId)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  }, []);
+
+ALSO add a secondary onSnapshot subscription for owner role. Find where the
+main users subscription is set up and add this BELOW it (inside the same
+useEffect or a new useEffect):
+
+  // Owner-scoped subscription: fetch all admins across branches
+  if (currentUser?.role === 'owner') {
+    const ownerUsersQ = query(
+      collection(db, 'users'),
+      where('ownerId', '==', currentUser.id)
+    );
+    const unsub = onSnapshot(ownerUsersQ, (snap) => {
+      const ownerUsers = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      // Merge with existing users (avoid duplicates by id)
+      setUsers(prev => {
+        const ids = new Set(prev.map(u => u.id));
+        const newOnes = ownerUsers.filter(u => !ids.has(u.id));
+        return [...prev, ...newOnes];
+      });
+    });
+    return unsub; // cleanup
+  }
+
+EXPOSE queryByOwner in the context value:
+  FIND: const value = { ..., queryByAdmin, ... }
+  ADD:  queryByOwner after queryByAdmin
+
+================================================================================
+BUILD 2 — ms/ms/components/ProtectedRoute.jsx (NEW FILE)
+Create role-based route guard component
+================================================================================
+
+CREATE the file ms/ms/components/ProtectedRoute.jsx:
+
+  import React from 'react';
+  import { Navigate } from 'react-router-dom';
+  import { useApp } from '../context/AppContext';
+
+  export default function ProtectedRoute({ children, allowedRoles }) {
+    const { currentUser } = useApp();
+
+    if (!currentUser) {
+      return <Navigate to="/login" replace />;
+    }
+
+    if (allowedRoles && !allowedRoles.includes(currentUser.role)) {
+      return <Navigate to="/dashboard" replace />;
+    }
+
+    return children;
+  }
+
+HOW IT WILL BE USED in MainApp routes (Build 7):
+  <Route path="/orgchart" element={
+    <ProtectedRoute allowedRoles={['owner', 'admin', 'team_leader']}>
+      <OrgChartScreen />
+    </ProtectedRoute>
+  } />
+
+================================================================================
+BUILD 3 — ms/ms/components/ProfileMindMap.jsx (NEW FILE)
+Create radial SVG mind map component — 3 rings, animated, clickable
+================================================================================
+
+CREATE the file ms/ms/components/ProfileMindMap.jsx with the following full
+implementation:
+
+------- START OF FILE -------
+
+import React, { useMemo, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useData } from '../context/DataContext';
+
+const ROLE_COLORS = {
+  owner: '#f59e0b',
+  admin: '#8b5cf6',
+  team_leader: '#3b82f6',
+  employee: '#10b981',
+  client: '#f43f5e',
+};
+
+const CX = 350, CY = 350;
+const R1 = 120, R2 = 220, R3 = 300;
+
+function polar(cx, cy, r, angle) {
+  return {
+    x: cx + r * Math.cos(angle - Math.PI / 2),
+    y: cy + r * Math.sin(angle - Math.PI / 2),
+  };
+}
+
+function placeNodes(items, r) {
+  const total = items.length;
+  return items.map((item, i) => {
+    const angle = total === 1 ? 0 : (i / total) * 2 * Math.PI;
+    const pos = polar(CX, CY, r, angle);
+    return { ...item, ...pos };
+  });
+}
+
+export default function ProfileMindMap({ profile }) {
+  const navigate = useNavigate();
+  const { users, tasks, projects, timeLogs, attendance } = useData();
+  const svgRef = useRef(null);
+
+  const { ring1, ring2, ring3 } = useMemo(() => {
+    if (!profile) return { ring1: [], ring2: [], ring3: [] };
+
+    const userTasks = tasks?.filter(t => t.assignedTo === profile.id) || [];
+    const userProjects = projects?.filter(p =>
+      p.teamIds?.includes(profile.id) || p.clientId === profile.id
+    ) || [];
+    const userTimeLogs = timeLogs?.filter(t => t.userId === profile.id) || [];
+    const userAttendance = attendance?.filter(a => a.userId === profile.id) || [];
+
+    // RING 1 — Direct relations
+    const relations = [];
+
+    // Manager: find who manages this user
+    if (profile.role === 'employee' || profile.role === 'team_leader') {
+      const manager = users?.find(u =>
+        profile.role === 'employee'
+          ? u.id === profile.teamLeaderId || u.id === profile.adminId
+          : u.id === profile.adminId
+      );
+      if (manager) relations.push({
+        id: manager.id, label: manager.name?.split(' ')[0] || 'Manager',
+        sub: manager.role.replace('_', ' '), icon: '🛡',
+        color: ROLE_COLORS[manager.role], userId: manager.id, type: 'profile'
+      });
+    }
+
+    // Team: people reporting to this user
+    if (profile.role === 'team_leader' || profile.role === 'admin') {
+      const team = users?.filter(u =>
+        profile.role === 'team_leader'
+          ? u.teamLeaderId === profile.id
+          : u.adminId === profile.id && u.id !== profile.id
+      ).slice(0, 4) || [];
+      team.forEach(m => relations.push({
+        id: m.id, label: m.name?.split(' ')[0] || 'Member',
+        sub: m.role.replace('_', ' '), icon: '👤',
+        color: ROLE_COLORS[m.role], userId: m.id, type: 'profile'
+      }));
+    }
+
+    // Clients linked to this admin
+    if (profile.role === 'admin') {
+      const clients = users?.filter(u =>
+        u.role === 'client' && u.adminId === profile.id
+      ).slice(0, 2) || [];
+      clients.forEach(c => relations.push({
+        id: c.id, label: c.name?.split(' ')[0] || 'Client',
+        sub: 'client', icon: '🤝',
+        color: ROLE_COLORS.client, userId: c.id, type: 'profile'
+      }));
+    }
+
+    // Ensure at least 1 ring 1 node
+    if (relations.length === 0) {
+      relations.push({ id: 'org', label: 'Org', sub: 'organization', icon: '🏢', color: '#6366f1', type: 'none' });
+    }
+
+    // RING 2 — Entities
+    const entities = [];
+
+    if (userProjects.length > 0) {
+      entities.push({
+        id: 'projects', label: `${userProjects.length} Projects`,
+        sub: 'active', icon: '📋', color: '#3b82f6', type: 'screen', screen: '/projects'
+      });
+    }
+
+    const doneTasks = userTasks.filter(t => t.status === 'done').length;
+    if (userTasks.length > 0) {
+      entities.push({
+        id: 'tasks', label: `${userTasks.length} Tasks`,
+        sub: `${doneTasks} done`, icon: '✅', color: '#6366f1', type: 'screen', screen: '/tasks'
+      });
+    }
+
+    if (profile.dept) {
+      entities.push({
+        id: 'dept', label: profile.dept,
+        sub: 'department', icon: '🏢', color: '#f59e0b', type: 'none'
+      });
+    }
+
+    if (userAttendance.length > 0) {
+      const present = userAttendance.filter(a => a.status === 'present').length;
+      const pct = Math.round((present / userAttendance.length) * 100);
+      entities.push({
+        id: 'attendance', label: `${pct}% Attend.`,
+        sub: `${userAttendance.length} records`, icon: '📅', color: '#10b981', type: 'screen', screen: '/attendance'
+      });
+    }
+
+    entities.push({
+      id: 'comms', label: 'Messages',
+      sub: 'comms', icon: '💬', color: '#f43f5e', type: 'screen', screen: '/comms'
+    });
+
+    // RING 3 — Stats
+    const totalHours = userTimeLogs.reduce((s, t) => s + (t.hours || 0), 0);
+    const stats = [];
+
+    stats.push({
+      id: 'hours', label: `${totalHours.toFixed(0)}h`,
+      sub: 'logged', icon: '⏱', color: '#10b981', type: 'screen', screen: '/timelogs'
+    });
+    stats.push({
+      id: 'tasks_done', label: `${doneTasks}`,
+      sub: 'tasks done', icon: '🎯', color: '#3b82f6', type: 'none'
+    });
+    stats.push({
+      id: 'reports', label: 'Reports',
+      sub: 'submitted', icon: '📄', color: '#8b5cf6', type: 'screen', screen: '/tasks'
+    });
+
+    const joinDate = profile.joinDate ? new Date(profile.joinDate) : null;
+    if (joinDate) {
+      const days = Math.floor((Date.now() - joinDate.getTime()) / 86400000);
+      stats.push({
+        id: 'days', label: `${days}d`,
+        sub: 'in org', icon: '🗓', color: '#f59e0b', type: 'none'
+      });
+    }
+
+    return {
+      ring1: placeNodes(relations, R1),
+      ring2: placeNodes(entities, R2),
+      ring3: placeNodes(stats, R3),
+    };
+  }, [profile, users, tasks, projects, timeLogs, attendance]);
+
+  // Entrance animation
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    svg.style.opacity = '0';
+    svg.style.transform = 'scale(0.9)';
+    setTimeout(() => {
+      svg.style.transition = 'opacity 0.4s ease, transform 0.4s ease';
+      svg.style.opacity = '1';
+      svg.style.transform = 'scale(1)';
+    }, 50);
+  }, [profile?.id]);
+
+  const handleNodeClick = (node) => {
+    if (node.type === 'profile' && node.userId) {
+      navigate(`/profile/${node.userId}`);
+    } else if (node.type === 'screen' && node.screen) {
+      navigate(node.screen);
+    }
+  };
+
+  const renderNode = (node, ringColor, radius) => (
+    <g key={node.id} onClick={() => handleNodeClick(node)} style={{ cursor: node.type !== 'none' ? 'pointer' : 'default' }}>
+      <line
+        x1={CX} y1={CY} x2={node.x} y2={node.y}
+        stroke={ringColor + '44'} strokeWidth="1.5"
+        strokeDasharray="4 4"
+      />
+      <circle
+        cx={node.x} cy={node.y} r={radius === R1 ? 28 : radius === R2 ? 26 : 24}
+        fill={node.color + '22'} stroke={node.color}
+        strokeWidth="1.5"
+        style={{ transition: 'r 0.2s' }}
+      />
+      <text x={node.x} y={node.y - 3} textAnchor="middle"
+        style={{ fontSize: 14, userSelect: 'none' }}>
+        {node.icon}
+      </text>
+      <text x={node.x} y={node.y + 14} textAnchor="middle"
+        style={{ fontSize: 9, fill: node.color, fontWeight: 900, fontFamily: 'sans-serif', userSelect: 'none' }}>
+        {node.label}
+      </text>
+      <text x={node.x} y={node.y + 44} textAnchor="middle"
+        style={{ fontSize: 8, fill: '#6b6b80', fontFamily: 'sans-serif', userSelect: 'none' }}>
+        {node.sub}
+      </text>
+    </g>
+  );
+
+  if (!profile) return null;
+
+  const centerColor = ROLE_COLORS[profile.role] || '#6366f1';
+
+  return (
+    <svg
+      ref={svgRef}
+      viewBox="0 0 700 700"
+      style={{ width: '100%', maxWidth: 560, display: 'block', margin: '0 auto' }}
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      {/* Guide rings */}
+      <circle cx={CX} cy={CY} r={R1} fill="none" stroke="#2a2a3a" strokeDasharray="4 4" />
+      <circle cx={CX} cy={CY} r={R2} fill="none" stroke="#2a2a3a" strokeDasharray="4 4" />
+      <circle cx={CX} cy={CY} r={R3} fill="none" stroke="#2a2a3a" strokeDasharray="4 4" />
+
+      {/* Ring 3 nodes (back) */}
+      {ring3.map(n => renderNode(n, '#10b981', R3))}
+      {/* Ring 2 nodes */}
+      {ring2.map(n => renderNode(n, '#3b82f6', R2))}
+      {/* Ring 1 nodes */}
+      {ring1.map(n => renderNode(n, '#8b5cf6', R1))}
+
+      {/* CENTER */}
+      <circle cx={CX} cy={CY} r={52} fill={centerColor + '22'} stroke={centerColor} strokeWidth={2} />
+      <text x={CX} y={CY - 8} textAnchor="middle"
+        style={{ fontSize: 26, userSelect: 'none' }}>
+        {profile.avatar || profile.name?.[0] || '👤'}
+      </text>
+      <text x={CX} y={CY + 14} textAnchor="middle"
+        style={{ fontSize: 12, fill: centerColor, fontWeight: 900, fontFamily: 'sans-serif', userSelect: 'none' }}>
+        {profile.name?.split(' ')[0]}
+      </text>
+      <text x={CX} y={CY + 30} textAnchor="middle"
+        style={{ fontSize: 9, fill: '#6b6b80', fontFamily: 'sans-serif', userSelect: 'none', textTransform: 'uppercase', letterSpacing: 1 }}>
+        {profile.role?.replace('_', ' ')}
+      </text>
+    </svg>
+  );
+}
+
+------- END OF FILE -------
+
+================================================================================
+BUILD 4 — ms/ms/components/UniversalProfileScreen.jsx (NEW FILE)
+Unified profile screen for all 5 roles
+================================================================================
+
+CREATE the file ms/ms/components/UniversalProfileScreen.jsx:
+
+------- START OF FILE -------
+
+import React, { useState, useMemo } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { useApp } from '../context/AppContext';
+import { useData } from '../context/DataContext';
+import { useActions } from '../context/ActionsContext';
+import ProfileMindMap from './ProfileMindMap';
+
+const ROLE_COLORS = {
+  owner: '#f59e0b', admin: '#8b5cf6', team_leader: '#3b82f6',
+  employee: '#10b981', client: '#f43f5e',
+};
+
+const TABS = ['Activity', 'Tasks', 'Projects', 'Time Logs', 'Reports', 'Documents'];
+
+export default function UniversalProfileScreen() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { currentUser, isDark } = useApp();
+  const { users, tasks, projects, timeLogs, reports } = useData();
+  const { updateUser } = useActions();
+  const [activeTab, setActiveTab] = useState('Activity');
+  const [editing, setEditing] = useState(false);
+  const [editForm, setEditForm] = useState({});
+
+  const profile = useMemo(() =>
+    users?.find(u => u.id === id) || (currentUser?.id === id ? currentUser : null),
+    [users, id, currentUser]
+  );
+
+  if (!profile) return (
+    <div style={{ padding: 80, textAlign: 'center', color: 'var(--text-muted)' }}>
+      Loading profile...
+    </div>
+  );
+
+  const roleColor = ROLE_COLORS[profile.role] || '#6366f1';
+  const canEdit = currentUser?.role === 'owner' ||
+    currentUser?.role === 'admin' ||
+    currentUser?.id === profile.id;
+
+  const profileTasks = tasks?.filter(t => t.assignedTo === profile.id) || [];
+  const profileProjects = projects?.filter(p =>
+    p.teamIds?.includes(profile.id) || p.clientId === profile.id
+  ) || [];
+  const profileTimeLogs = timeLogs?.filter(t => t.userId === profile.id) || [];
+  const profileReports = reports?.filter(r => r.submittedBy === profile.id) || [];
+
+  const handleSave = async () => {
+    await updateUser(profile.id, editForm);
+    setEditing(false);
+  };
+
+  const renderTabContent = () => {
+    switch (activeTab) {
+      case 'Tasks':
+        return (
+          <div>
+            {profileTasks.length === 0
+              ? <p style={{ color: 'var(--text-muted)' }}>No tasks assigned.</p>
+              : profileTasks.map(t => (
+                <div key={t.id} className="glass" style={{
+                  padding: '12px 16px', borderRadius: 12, marginBottom: 8,
+                  display: 'flex', justifyContent: 'space-between'
+                }}>
+                  <span style={{ fontSize: 14, fontWeight: 700 }}>{t.title}</span>
+                  <span style={{
+                    fontSize: 12, fontWeight: 700, padding: '3px 10px', borderRadius: 8,
+                    background: t.status === 'done' ? '#10b98122' : '#f59e0b22',
+                    color: t.status === 'done' ? '#10b981' : '#f59e0b',
+                  }}>{t.status}</span>
+                </div>
+              ))
+            }
+          </div>
+        );
+      case 'Projects':
+        return (
+          <div>
+            {profileProjects.length === 0
+              ? <p style={{ color: 'var(--text-muted)' }}>No projects linked.</p>
+              : profileProjects.map(p => (
+                <div key={p.id} className="glass" style={{
+                  padding: '12px 16px', borderRadius: 12, marginBottom: 8,
+                  display: 'flex', justifyContent: 'space-between'
+                }}>
+                  <span style={{ fontSize: 14, fontWeight: 700 }}>{p.name}</span>
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{p.status}</span>
+                </div>
+              ))
+            }
+          </div>
+        );
+      case 'Time Logs':
+        return (
+          <div>
+            {profileTimeLogs.length === 0
+              ? <p style={{ color: 'var(--text-muted)' }}>No time logs recorded.</p>
+              : profileTimeLogs.slice(0, 10).map(t => (
+                <div key={t.id} className="glass" style={{
+                  padding: '12px 16px', borderRadius: 12, marginBottom: 8,
+                  display: 'flex', justifyContent: 'space-between'
+                }}>
+                  <span style={{ fontSize: 14 }}>{t.date}</span>
+                  <span style={{ fontSize: 14, fontWeight: 700, color: '#10b981' }}>{t.hours}h</span>
+                </div>
+              ))
+            }
+          </div>
+        );
+      case 'Reports':
+        return (
+          <div>
+            {profileReports.length === 0
+              ? <p style={{ color: 'var(--text-muted)' }}>No reports submitted.</p>
+              : profileReports.slice(0, 10).map(r => (
+                <div key={r.id} className="glass" style={{
+                  padding: '12px 16px', borderRadius: 12, marginBottom: 8
+                }}>
+                  <div style={{ fontSize: 14, fontWeight: 700 }}>{r.text?.slice(0, 80)}...</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{r.createdAt}</div>
+                </div>
+              ))
+            }
+          </div>
+        );
+      default: // Activity
+        return (
+          <div style={{ color: 'var(--text-muted)', fontSize: 14 }}>
+            <p>Recent activity for {profile.name} will appear here.</p>
+          </div>
+        );
+    }
+  };
+
+  return (
+    <div style={{ padding: 24, maxWidth: 1200, margin: '0 auto' }}>
+      {/* HEADER BAND */}
+      <div className="glass" style={{ borderRadius: 24, padding: 32, marginBottom: 24 }}>
+        <div style={{ display: 'flex', gap: 24, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{
+            width: 80, height: 80, borderRadius: '50%',
+            background: roleColor + '22', border: `3px solid ${roleColor}`,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontSize: 32, fontWeight: 900, color: roleColor, flexShrink: 0,
+          }}>
+            {profile.avatar || profile.name?.[0]}
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 26, fontWeight: 900 }}>{profile.name}</div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+              <span style={{
+                background: roleColor + '22', color: roleColor,
+                fontSize: 11, fontWeight: 800, padding: '4px 14px',
+                borderRadius: 100, border: `1px solid ${roleColor}44`,
+                textTransform: 'uppercase',
+              }}>
+                {profile.role?.replace('_', ' ')}
+              </span>
+              {profile.dept && (
+                <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+                  {profile.dept}
+                </span>
+              )}
+              <span style={{
+                background: '#10b98122', color: '#10b981',
+                fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 100,
+              }}>● Active</span>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              onClick={() => navigate(-1)}
+              style={{ padding: '10px 16px', borderRadius: 12, border: '1px solid var(--border)',
+                background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 13 }}
+            >
+              ← Back
+            </button>
+            {canEdit && !editing && (
+              <button
+                className="btn-premium"
+                onClick={() => { setEditing(true); setEditForm({ bio: profile.bio, dept: profile.dept, phone: profile.phone }); }}
+                style={{ padding: '10px 20px' }}
+              >
+                ✏ Edit
+              </button>
+            )}
+            {editing && (
+              <>
+                <button onClick={handleSave} className="btn-premium" style={{ padding: '10px 20px' }}>
+                  ✓ Save
+                </button>
+                <button onClick={() => setEditing(false)} style={{
+                  padding: '10px 16px', borderRadius: 12, border: '1px solid var(--border)',
+                  background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 13,
+                }}>
+                  Cancel
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* BODY — 2 COLUMNS */}
+      <div style={{ display: 'grid', gridTemplateColumns: '2fr 3fr', gap: 24, marginBottom: 24 }}>
+        {/* LEFT — Info */}
+        <div className="glass" style={{ borderRadius: 24, padding: 28 }}>
+          <div style={{ fontSize: 11, fontWeight: 900, textTransform: 'uppercase',
+            letterSpacing: 1, color: 'var(--text-muted)', marginBottom: 16 }}>
+            Contact Info
+          </div>
+          {editing ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <input className="input-premium" placeholder="Phone" value={editForm.phone || ''}
+                onChange={e => setEditForm(f => ({ ...f, phone: e.target.value }))} />
+              <input className="input-premium" placeholder="Department" value={editForm.dept || ''}
+                onChange={e => setEditForm(f => ({ ...f, dept: e.target.value }))} />
+              <textarea className="input-premium" placeholder="Bio" rows={4}
+                value={editForm.bio || ''}
+                onChange={e => setEditForm(f => ({ ...f, bio: e.target.value }))}
+                style={{ resize: 'none' }} />
+            </div>
+          ) : (
+            <div style={{ fontSize: 14, color: 'var(--text-muted)', lineHeight: 2.4 }}>
+              {profile.email && <div>📧 {profile.email}</div>}
+              {profile.phone && <div>📱 {profile.phone}</div>}
+              {profile.joinDate && <div>📅 Joined {new Date(profile.joinDate).toLocaleDateString()}</div>}
+              {profile.bio && (
+                <div style={{ marginTop: 16, lineHeight: 1.6, color: 'var(--text)', fontSize: 13 }}>
+                  {profile.bio}
+                </div>
+              )}
+            </div>
+          )}
+
+          {profile.skills?.length > 0 && (
+            <>
+              <div style={{ fontSize: 11, fontWeight: 900, textTransform: 'uppercase',
+                letterSpacing: 1, color: 'var(--text-muted)', margin: '24px 0 12px' }}>
+                Skills
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {profile.skills.map((s, i) => (
+                  <span key={i} style={{
+                    background: 'var(--accent-soft, #6366f122)', color: '#6366f1',
+                    fontSize: 11, fontWeight: 700, padding: '4px 10px',
+                    borderRadius: 8, border: '1px solid #6366f133',
+                  }}>{s}</span>
+                ))}
+              </div>
+            </>
+          )}
+
+          {/* Quick stats */}
+          <div style={{ marginTop: 24, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div style={{ background: 'var(--bg)', borderRadius: 12, padding: '14px', textAlign: 'center' }}>
+              <div style={{ fontSize: 22, fontWeight: 900, color: '#3b82f6' }}>{profileTasks.length}</div>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Tasks</div>
+            </div>
+            <div style={{ background: 'var(--bg)', borderRadius: 12, padding: '14px', textAlign: 'center' }}>
+              <div style={{ fontSize: 22, fontWeight: 900, color: '#10b981' }}>{profileProjects.length}</div>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Projects</div>
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT — Mind Map */}
+        <div className="glass" style={{ borderRadius: 24, padding: 28, display: 'flex',
+          alignItems: 'center', justifyContent: 'center',
+          background: 'radial-gradient(ellipse at 50% 50%, var(--accent-soft, #6366f10a), transparent 70%)' }}>
+          <ProfileMindMap profile={profile} />
+        </div>
+      </div>
+
+      {/* TABS */}
+      <div className="glass" style={{ borderRadius: 24, overflow: 'hidden' }}>
+        <div style={{ borderBottom: '1px solid var(--border)', display: 'flex', overflow: 'x-auto' }}>
+          {TABS.map(tab => (
+            <button key={tab} onClick={() => setActiveTab(tab)} style={{
+              padding: '14px 20px', fontSize: 13, fontWeight: 800, border: 'none', cursor: 'pointer',
+              background: 'transparent', whiteSpace: 'nowrap',
+              color: activeTab === tab ? 'var(--text)' : 'var(--text-muted)',
+              borderBottom: activeTab === tab ? '2px solid #6366f1' : '2px solid transparent',
+            }}>
+              {tab}
+            </button>
+          ))}
+        </div>
+        <div style={{ padding: 24 }}>
+          {renderTabContent()}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+------- END OF FILE -------
+
+================================================================================
+BUILD 5 — ms/ms/components/OrgChartScreen.jsx
+OrgChartScreen is ALREADY PATCHED (currentUser fallback fix applied).
+No further changes needed to the tree-building logic.
+Only add this one improvement: show total count in the header.
+================================================================================
+
+LOCATE in OrgChartScreen.jsx:
+  <p style={{ color: 'var(--text-muted)', marginTop: 4 }}>Full hierarchy overview and reporting lines</p>
+
+REPLACE WITH:
+  <p style={{ color: 'var(--text-muted)', marginTop: 4 }}>
+    Full hierarchy overview — {users?.length || 0} members across all branches
+  </p>
+
+(The core tree-building fix from the previous session is already in place.)
+
+================================================================================
+BUILD 6 — ms/ms/components/PeopleDirectoryScreen.jsx (NEW FILE)
+Searchable grid of all users with role filter and click-through to profiles
+================================================================================
+
+CREATE the file ms/ms/components/PeopleDirectoryScreen.jsx:
+
+------- START OF FILE -------
+
+import React, { useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useApp } from '../context/AppContext';
+import { useData } from '../context/DataContext';
+import { FiSearch } from 'react-icons/fi';
+
+const ROLE_COLORS = {
+  owner: '#f59e0b', admin: '#8b5cf6', team_leader: '#3b82f6',
+  employee: '#10b981', client: '#f43f5e',
+};
+const ROLES = ['all', 'owner', 'admin', 'team_leader', 'employee', 'client'];
+
+export default function PeopleDirectoryScreen() {
+  const { currentUser } = useApp();
+  const { users } = useData();
+  const navigate = useNavigate();
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('all');
+
+  const allUsers = useMemo(() => {
+    if (!users) return [];
+    const base = currentUser && !users.find(u => u.id === currentUser.id)
+      ? [currentUser, ...users] : users;
+    return base
+      .filter(u => roleFilter === 'all' || u.role === roleFilter)
+      .filter(u => !search ||
+        u.name?.toLowerCase().includes(search.toLowerCase()) ||
+        u.email?.toLowerCase().includes(search.toLowerCase()) ||
+        u.dept?.toLowerCase().includes(search.toLowerCase())
+      );
+  }, [users, currentUser, search, roleFilter]);
+
+  return (
+    <div style={{ padding: 32, maxWidth: 1400, margin: '0 auto' }}>
+      {/* Header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 32 }}>
+        <div>
+          <h1 style={{ fontSize: 28, fontWeight: 900, margin: 0 }}>People Directory</h1>
+          <p style={{ color: 'var(--text-muted)', marginTop: 4 }}>
+            {allUsers.length} {roleFilter === 'all' ? 'members' : roleFilter.replace('_', ' ') + 's'} found
+          </p>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="glass" style={{ padding: 20, borderRadius: 20, marginBottom: 24, display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
+        <div style={{ position: 'relative', flex: 1, minWidth: 200 }}>
+          <FiSearch style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+          <input
+            type="text"
+            placeholder="Search by name, email, or department..."
+            className="input-premium"
+            style={{ width: '100%', paddingLeft: 42 }}
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+          />
+        </div>
+        <div style={{ display: 'flex', background: 'var(--bg)', padding: 4, borderRadius: 12, border: '1px solid var(--border)', flexWrap: 'wrap' }}>
+          {ROLES.map(r => (
+            <button key={r} onClick={() => setRoleFilter(r)} style={{
+              padding: '7px 14px', borderRadius: 8, border: 'none',
+              background: roleFilter === r ? 'var(--surface)' : 'transparent',
+              color: roleFilter === r
+                ? (r === 'all' ? 'var(--text)' : ROLE_COLORS[r])
+                : 'var(--text-muted)',
+              fontWeight: 700, fontSize: 12, cursor: 'pointer', textTransform: 'capitalize',
+              transition: 'all 0.2s',
+            }}>
+              {r.replace('_', ' ')}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Grid */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 16 }}>
+        {allUsers.map(user => {
+          const color = ROLE_COLORS[user.role] || '#6366f1';
+          return (
+            <div
+              key={user.id}
+              className="glass"
+              onClick={() => navigate(`/profile/${user.id}`)}
+              style={{
+                borderRadius: 20, padding: 24, cursor: 'pointer',
+                border: '1px solid var(--border)',
+                transition: 'border-color 0.2s, transform 0.2s',
+              }}
+              onMouseEnter={e => e.currentTarget.style.borderColor = color + '66'}
+              onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border)'}
+            >
+              <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 16 }}>
+                <div style={{
+                  width: 48, height: 48, borderRadius: '50%',
+                  background: color + '22', border: `2px solid ${color}44`,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontSize: 18, fontWeight: 900, color, flexShrink: 0,
+                }}>
+                  {user.avatar || user.name?.[0]}
+                </div>
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 800 }}>{user.name}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{user.email}</div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{
+                  background: color + '22', color,
+                  fontSize: 10, fontWeight: 800, padding: '3px 10px',
+                  borderRadius: 100, textTransform: 'uppercase', letterSpacing: 0.5,
+                }}>
+                  {user.role?.replace('_', ' ')}
+                </span>
+                {user.dept && (
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{user.dept}</span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {allUsers.length === 0 && (
+        <div style={{ textAlign: 'center', padding: 80, color: 'var(--text-muted)' }}>
+          No members found matching your search.
+        </div>
+      )}
+    </div>
+  );
+}
+
+------- END OF FILE -------
+
+================================================================================
+BUILD 7 — ms/ms/components/MainApp.jsx
+Add routes for profile, people directory, and org chart with ProtectedRoute
+================================================================================
+
+STEP A — Add imports near the top of MainApp.jsx where other screen imports are:
+
+  import ProtectedRoute from './ProtectedRoute';
+  import UniversalProfileScreen from './UniversalProfileScreen';
+  import PeopleDirectoryScreen from './PeopleDirectoryScreen';
+
+(OrgChartScreen is already imported)
+
+STEP B — Find the React Router <Routes> block in MainApp.jsx.
+Add these routes inside <Routes> alongside the existing routes:
+
+  <Route path="/profile/:id" element={
+    <ProtectedRoute allowedRoles={['owner', 'admin', 'team_leader', 'employee', 'client']}>
+      <UniversalProfileScreen />
+    </ProtectedRoute>
+  } />
+
+  <Route path="/people" element={
+    <ProtectedRoute allowedRoles={['owner', 'admin', 'team_leader']}>
+      <PeopleDirectoryScreen />
+    </ProtectedRoute>
+  } />
+
+  <Route path="/orgchart" element={
+    <ProtectedRoute allowedRoles={['owner', 'admin', 'team_leader']}>
+      <OrgChartScreen />
+    </ProtectedRoute>
+  } />
+
+STEP C — Add sidebar navigation entries.
+Find the sidebar nav items array (look for objects with label, icon, path, or similar).
+Add these entries:
+
+  { label: 'People', icon: '👥', path: '/people', roles: ['owner', 'admin', 'team_leader'] },
+  { label: 'Org Chart', icon: '🌳', path: '/orgchart', roles: ['owner', 'admin', 'team_leader'] },
+
+Also update any existing user card or avatar click handler in the sidebar to navigate
+to the current user's profile:
+
+  onClick={() => navigate(`/profile/${currentUser.id}`)}
+
+================================================================================
+BUILD 8 — V5 CONTEXT CRASH FIXES (5 bugs)
+These are the same 5 fixes from ANTIGRAVITY_FIX_PROMPT_V5.txt
+Apply them all together here for completeness.
+================================================================================
+
+FIX 8A — ms/ms/components/CommsScreen.jsx (line 10)
+  LOCATE:  const { updateCommunication } = useActions();
+  REPLACE: const { updateCommLog: updateCommunication } = useActions();
+
+FIX 8B — ms/ms/components/MainApp.jsx — useActions() destructure (around line 110)
+  Replace the broken destructure with corrected names (see V5 prompt for full block).
+  Key corrections:
+    onCreateUser → createUser: onCreateUser
+    onUpdateUser → updateUser: onUpdateUser
+    onDeleteUser → deleteUser: onDeleteUser
+    onDeleteTask → deleteTask: onDeleteTask
+    onSubmitReport → submitReport: onSubmitReport
+    REMOVE sendMessage: onSendMessage and markRead: onMarkRead from useActions()
+
+FIX 8C — ms/ms/components/MainApp.jsx — useNotifications() destructure
+  LOCATE:  const { markNotificationAsRead } = useNotifications();
+  REPLACE: const { markNotificationAsRead, sendMessage: onSendMessage, markRead: onMarkRead } = useNotifications();
+
+FIX 8D — ms/ms/context/ActionsContext.jsx — Add submitReport function
+  ADD BEFORE const value = { ... }:
+    const submitReport = useCallback(async (taskId, reportText) => {
+      if (!taskId || !reportText?.trim()) return;
+      const reportId = 'rpt_' + Date.now();
+      await setDoc(doc(db, "reports", reportId), {
+        id: reportId, taskId,
+        text: reportText.trim(),
+        submittedBy: currentUser?.id,
+        submittedByName: currentUser?.name || currentUser?.username || "User",
+        adminId: currentAdminId,
+        createdAt: new Date().toISOString(),
+      });
+      await logAction("Submitted Report", "Tasks", reportText.trim().slice(0, 80), taskId);
+    }, [currentUser, currentAdminId, logAction]);
+
+  ADD submitReport to value object:
+    FIND: createTask,
+    REPLACE: createTask, submitReport,
+
+FIX 8E — ms/ms/components/TasksScreenV2.jsx (line ~24)
+  LOCATE:  const { createTask: onCreateTask, onUpdateTaskStatus, onSubmitReport, onUpdateTask, onCreateTimeLog, onUpdateTimeLog, onDeleteTask } = useActions();
+  REPLACE: const { createTask: onCreateTask, onUpdateTaskStatus, submitReport: onSubmitReport, onUpdateTask, onCreateTimeLog, onUpdateTimeLog, deleteTask: onDeleteTask } = useActions();
+
+FIX 8F — ms/ms/components/AuditLogScreen.jsx (line ~10)
+  LOCATE:  const { logAction: onLogAction } = useActions();
+  REPLACE: const { logAction: onLogAction } = useNotifications();
+  ALSO ensure this import is present:
+    import { useNotifications } from '../context/NotificationsContext';
+
+================================================================================
+VERIFICATION — Run after all 8 builds complete
+================================================================================
+
+CHECK 1 — New files exist:
+  ls ms/ms/components/ProtectedRoute.jsx
+  ls ms/ms/components/ProfileMindMap.jsx
+  ls ms/ms/components/UniversalProfileScreen.jsx
+  ls ms/ms/components/PeopleDirectoryScreen.jsx
+  # All 4 should exist
+
+CHECK 2 — queryByOwner exported from DataContext:
+  grep -n "queryByOwner" ms/ms/context/DataContext.jsx
+  # Should show: definition + in value object
+
+CHECK 3 — Routes added to MainApp:
+  grep -n "profile/:id\|/people\|/orgchart" ms/ms/components/MainApp.jsx
+  # Should show 3 route paths
+
+CHECK 4 — V5 crash fixes applied:
+  grep -n "updateCommLog" ms/ms/components/CommsScreen.jsx
+  grep -n "createUser: onCreateUser\|deleteTask: onDeleteTask" ms/ms/components/MainApp.jsx
+  grep -n "submitReport" ms/ms/context/ActionsContext.jsx
+  grep -n "useNotifications" ms/ms/components/AuditLogScreen.jsx
+  # All should return matches
+
+CHECK 5 — Babel parse all new + modified files clean:
+  node -e "
+  const {parse}=require('@babel/parser');
+  const fs=require('fs');
+  [
+    'ms/ms/components/ProtectedRoute.jsx',
+    'ms/ms/components/ProfileMindMap.jsx',
+    'ms/ms/components/UniversalProfileScreen.jsx',
+    'ms/ms/components/PeopleDirectoryScreen.jsx',
+    'ms/ms/components/MainApp.jsx',
+    'ms/ms/context/DataContext.jsx',
+    'ms/ms/context/ActionsContext.jsx',
+    'ms/ms/components/CommsScreen.jsx',
+    'ms/ms/components/TasksScreenV2.jsx',
+    'ms/ms/components/AuditLogScreen.jsx',
+  ].forEach(f=>{
+    try{parse(fs.readFileSync(f,'utf8'),{sourceType:'module',plugins:['jsx']});console.log('OK:',f);}
+    catch(e){console.log('FAIL:',f,e.message.split('\n')[0]);}
+  });"
+  # All 10 should print OK
+
+================================================================================
+SUMMARY OF ALL BUILDS
+================================================================================
+
+  BUILD 1  DataContext: queryByOwner() + owner-scoped onSnapshot     FEATURE
+  BUILD 2  ProtectedRoute.jsx: role-based route guard               SECURITY
+  BUILD 3  ProfileMindMap.jsx: 3-ring radial SVG mind map           FEATURE
+  BUILD 4  UniversalProfileScreen.jsx: unified profile all 5 roles  FEATURE
+  BUILD 5  OrgChartScreen.jsx: member count label improvement        POLISH
+  BUILD 6  PeopleDirectoryScreen.jsx: searchable people grid         FEATURE
+  BUILD 7  MainApp.jsx: routes + navigation + sidebar entries        WIRING
+  BUILD 8  V5 crash fixes: 5 context mismatch bugs eliminated        STABILITY
+
+  After these 8 builds:
+  - Every user (all 5 roles) has a profile with an interactive mind map
+  - The org chart shows the complete owner-down tree
+  - People directory gives a searchable grid view
+  - All context crashes are eliminated
+  - Route security enforces role-based access to screens
+
+================================================================================
+END OF PROMPT — V7
+================================================================================

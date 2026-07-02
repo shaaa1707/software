@@ -1,0 +1,1140 @@
+╔══════════════════════════════════════════════════════════════════════════╗
+║    QMEX FINANCE HUB — ANTIGRAVITY BUILD PROMPT V3 (FINAL & COMPLETE)   ║
+║    Date Filters · Overdue Engine · PDF Viewer · PDF Designer · Payments ║
+╚══════════════════════════════════════════════════════════════════════════╝
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+CRITICAL CONTEXT — READ BEFORE WRITING ANY CODE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Stack: React 18.3.1 · React Router DOM 7.x · Firebase 11 Firestore · Vite 5
+       react-icons/fi · jsPDF ^4.2.0 · html2canvas ^1.4.1 · recharts
+
+CSS System: CSS variables only. Theme vars:
+  var(--bg)  var(--surface)  var(--surface-2)  var(--border)
+  var(--text)  var(--text-muted)  var(--accent)  var(--error)
+  var(--glass)  var(--shadow-xl)
+
+Notification system (App.jsx line 1273):
+  notifyUser(targetUserId, { title, text, icon, link, type }) → writes to
+  Firestore "notifications" collection → appears in the bell icon top bar.
+  notifyUser is already passed as a prop: notifyUser={notifyUser}
+
+Settings system: settings object stored in Firestore "settings/{currentAdminId}"
+  Updated via setSettings and directly via Firestore updateDoc.
+  Already passed as props: settings, setSettings
+
+MODIFY 2 FILES, CREATE 0 NEW FILES:
+  ① ms/ms/App.jsx          → Add ONLY the Overdue Engine useEffect (section A below)
+  ② ms/ms/components/FinanceHub.jsx → Full replacement with all new features
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FILE 1 — APP.JSX ADDITIONS (add these 2 things only, do not touch anything else)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[A1] Pass `notifyUser` as a prop to MainApp. Find the <MainApp> component in the
+JSX return, and add:   notifyUser={notifyUser}
+(It is already passed at line ~1696 but confirm it is there.)
+
+[A2] Add this useEffect AFTER the automation engine useEffect (after line ~605).
+This is the Overdue Invoice Notification Engine:
+
+  useEffect(() => {
+    if (!currentAdminId || !currentUser || invoices.length === 0) return;
+
+    const STORAGE_KEY = `qmex_overdue_checked_${currentAdminId}`;
+    const today = new Date().toISOString().split('T')[0];
+    const lastCheck = localStorage.getItem(STORAGE_KEY);
+    if (lastCheck === today) return; // Only run once per day per admin
+
+    const now = new Date();
+
+    // Rule 1: Invoice is past its due date and still unpaid
+    const overdueInvoices = invoices.filter(inv =>
+      ['sent', 'partial'].includes(inv.status) &&
+      inv.dueDate && new Date(inv.dueDate) < now
+    );
+
+    // Rule 2: Invoice was created 30+ days ago and still not fully paid
+    const thirtyDayStale = invoices.filter(inv =>
+      ['sent', 'draft', 'partial'].includes(inv.status) &&
+      inv.createdAt &&
+      ((now - new Date(inv.createdAt)) / 86400000) >= 30 &&
+      !overdueInvoices.find(o => o.id === inv.id)
+    );
+
+    const runNotifications = async () => {
+      for (const inv of overdueInvoices) {
+        const daysLate = Math.floor((now - new Date(inv.dueDate)) / 86400000);
+        await notifyUser(currentAdminId, {
+          title: `🔴 Invoice Overdue: ${inv.invoiceNumber}`,
+          text: `${inv.clientName || 'Client'} — ₹${Number(inv.grandTotal || inv.total || 0).toLocaleString('en-IN')} overdue by ${daysLate} day${daysLate !== 1 ? 's' : ''}. Immediate action needed.`,
+          icon: '🧾',
+          link: 'finance',
+          type: 'overdue_invoice',
+          invoiceId: inv.id
+        });
+      }
+
+      for (const inv of thirtyDayStale) {
+        const daysOld = Math.floor((now - new Date(inv.createdAt)) / 86400000);
+        await notifyUser(currentAdminId, {
+          title: `⚠️ Payment Pending: ${inv.invoiceNumber}`,
+          text: `${inv.clientName || 'Client'} — ₹${Number(inv.grandTotal || inv.total || 0).toLocaleString('en-IN')} has been pending for ${daysOld} days. Follow up required.`,
+          icon: '💰',
+          link: 'finance',
+          type: 'payment_reminder',
+          invoiceId: inv.id
+        });
+      }
+
+      // Mark as checked for today
+      localStorage.setItem(STORAGE_KEY, today);
+    };
+
+    // Small delay so app fully loads first
+    const timer = setTimeout(runNotifications, 8000);
+    return () => clearTimeout(timer);
+  }, [invoices, currentAdminId]);
+  // End of Overdue Engine
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FILE 2 — FinanceHub.jsx COMPLETE SPECIFICATION
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+All props received (already wired in MainApp.jsx):
+  currentUser, users, clients, projects, isDark, settings, setSettings,
+  notifyUser, invoices, onCreateInvoice, onUpdateInvoice, onDeleteInvoice,
+  purchases, onCreatePurchase, onUpdatePurchase, onDeletePurchase,
+  quotations, onCreateQuotation, onUpdateQuotation, onDeleteQuotation,
+  expenses, onCreateExpense, onUpdateExpense, onDeleteExpense, onApproveExpense,
+  payments, onRecordPayment, onDeletePayment,
+  vendors, onCreateVendor, onUpdateVendor, onDeleteVendor,
+  finance, onAddTransaction, inventory, addToast
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 1 — GLOBAL UTILITIES & CONSTANTS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Imports:
+  import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+  import jsPDF from 'jspdf';
+  import html2canvas from 'html2canvas';
+  import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
+    ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from 'recharts';
+  import { useResponsive } from '../hooks/useResponsive';
+  import { db } from '../firebase.js';
+  import { doc, updateDoc } from 'firebase/firestore';
+
+Utilities:
+  const fmt = (n) => `₹${Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+  const fmtDate = (d) => d ? new Date(d).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}) : '—';
+  const today = () => new Date().toISOString().split('T')[0];
+  const canEdit = (u) => ['admin','team_leader'].includes(u?.role);
+  const daysDiff = (a, b) => Math.floor((new Date(a)-new Date(b))/86400000);
+  const nextDocNum = (items, prefix, field='invoiceNumber') => {
+    let max = 0;
+    items.forEach(i => { const n = parseInt((i[field]||'').split('-').pop(),10); if(n>max) max=n; });
+    return `${prefix}-${String(max+1).padStart(4,'0')}`;
+  };
+
+Status maps (INVOICE_STATUS, PURCHASE_STATUS, QUOTE_STATUS, EXPENSE_STATUS) — same as V2.
+
+Payment modes with icons:
+  const PAY_MODES = [
+    { value:'cash',     label:'Cash',          icon:'💵' },
+    { value:'bank',     label:'Bank Transfer',  icon:'🏦' },
+    { value:'upi',      label:'UPI',            icon:'📱' },
+    { value:'card',     label:'Card',           icon:'💳' },
+    { value:'cheque',   label:'Cheque',         icon:'📝' },
+  ];
+
+Expense categories (same as V2).
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 2 — DATE FILTER SYSTEM (used across ALL modules)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Build a reusable <DateRangeFilter> component + helper:
+
+DATE PRESET OPTIONS:
+  const DATE_PRESETS = [
+    { id: 'today',     label: 'Today'       },
+    { id: 'yesterday', label: 'Yesterday'   },
+    { id: 'week',      label: 'This Week'   },
+    { id: 'month',     label: 'This Month'  },
+    { id: 'lastmonth', label: 'Last Month'  },
+    { id: 'quarter',   label: 'This Quarter'},
+    { id: 'year',      label: 'This Year'   },
+    { id: 'fy',        label: 'This FY'     },
+    { id: 'custom',    label: 'Custom'      },
+  ];
+
+Helper function that returns {from, to} date strings for each preset:
+  const getDateRange = (preset) => {
+    const now = new Date();
+    const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+    switch(preset) {
+      case 'today':     return { from: today(), to: today() };
+      case 'yesterday': { const y1=new Date(now-86400000); const s=y1.toISOString().split('T')[0]; return {from:s,to:s}; }
+      case 'week': {
+        const dow = now.getDay() || 7;
+        const mon = new Date(now); mon.setDate(d - dow + 1);
+        return { from: mon.toISOString().split('T')[0], to: today() };
+      }
+      case 'month':    return { from: `${y}-${String(m+1).padStart(2,'0')}-01`, to: today() };
+      case 'lastmonth':{
+        const lm = new Date(y, m, 0);
+        const lm1 = new Date(y, m-1, 1);
+        return { from: lm1.toISOString().split('T')[0], to: lm.toISOString().split('T')[0] };
+      }
+      case 'quarter': {
+        const qStart = new Date(y, Math.floor(m/3)*3, 1);
+        return { from: qStart.toISOString().split('T')[0], to: today() };
+      }
+      case 'year':    return { from: `${y}-01-01`, to: today() };
+      case 'fy': {
+        const fyStart = m >= 3 ? `${y}-04-01` : `${y-1}-04-01`;
+        return { from: fyStart, to: today() };
+      }
+      default: return null;
+    }
+  };
+
+isInRange(dateStr, from, to) helper:
+  const isInRange = (dateStr, from, to) => {
+    if (!from && !to) return true;
+    const d = dateStr?.slice(0,10) || '';
+    if (from && d < from) return false;
+    if (to   && d > to  ) return false;
+    return true;
+  };
+
+DateRangeFilter component:
+  function DateRangeFilter({ preset, onPresetChange, customFrom, customTo, onCustomChange }) {
+    return (
+      <div style={{ display:'flex', gap:8, flexWrap:'wrap', alignItems:'center', marginBottom:16 }}>
+        {/* Preset pill buttons */}
+        <div style={{ display:'flex', gap:4, flexWrap:'wrap' }}>
+          {DATE_PRESETS.map(p => (
+            <button key={p.id} onClick={() => onPresetChange(p.id)}
+              style={{ padding:'5px 12px', borderRadius:20, fontSize:12, fontWeight:700,
+                border:'none', cursor:'pointer',
+                background: preset===p.id ? 'var(--accent)' : 'var(--surface-2)',
+                color: preset===p.id ? '#fff' : 'var(--text-muted)',
+                transition:'all 0.15s' }}>
+              {p.label}
+            </button>
+          ))}
+        </div>
+        {/* Custom range pickers — only when preset==='custom' */}
+        {preset === 'custom' && (
+          <div style={{ display:'flex', gap:8, alignItems:'center' }}>
+            <input type="date" value={customFrom} onChange={e=>onCustomChange('from',e.target.value)}
+              style={inputStyle} />
+            <span style={{ color:'var(--text-muted)' }}>→</span>
+            <input type="date" value={customTo} onChange={e=>onCustomChange('to',e.target.value)}
+              style={inputStyle} />
+          </div>
+        )}
+      </div>
+    );
+  }
+
+Each module holds state:
+  const [datePreset, setDatePreset] = useState('month');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo]     = useState('');
+  const dateRange = useMemo(() => {
+    if (datePreset === 'custom') return { from: customFrom, to: customTo };
+    return getDateRange(datePreset) || { from:'', to:'' };
+  }, [datePreset, customFrom, customTo]);
+
+Filter items using: isInRange(item.issueDate || item.date || item.createdAt?.slice(0,10), dateRange.from, dateRange.to)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 3 — OVERDUE DETECTION (client-side, no backend needed)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Add this helper to compute effective status client-side (never mutates DB):
+  const getEffectiveStatus = (inv) => {
+    if (['paid','cancelled'].includes(inv.status)) return inv.status;
+    if (inv.status === 'partial') return 'partial';
+    if (inv.dueDate && inv.dueDate < today()) return 'overdue';
+    return inv.status;
+  };
+
+Add urgency indicator:
+  const getUrgency = (inv) => {
+    if (['paid','cancelled'].includes(inv.status)) return null;
+    if (!inv.dueDate) return null;
+    const days = daysDiff(inv.dueDate, today());
+    if (days < 0) return { level:'critical', daysLate: Math.abs(days), text:`${Math.abs(days)}d overdue` };
+    if (days <= 3) return { level:'warning', daysDue: days, text:`Due in ${days}d` };
+    return null;
+  };
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 4 — PDF TEMPLATE ENGINE (the most critical new system)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+The PDF system has 3 parts:
+  A. PDF Settings stored in Firestore settings doc (persisted)
+  B. PDFTemplateDesigner — an in-app drawer to customize templates
+  C. PDFDocument — a React component that renders the PDF layout
+  D. PDFPreviewModal — in-app viewer (iframe or div preview)
+  E. generatePDF() — the actual export function
+
+── A. PDF SETTINGS STRUCTURE ──
+
+Settings fields (extend existing settings doc):
+  settings.pdf = {
+    template:      'modern',    // 'classic' | 'modern' | 'minimal' | 'bold'
+    accentColor:   '#6366f1',   // hex color for template branding
+    logo:          null,        // base64 string of uploaded logo image
+    companyGST:    '',          // company GST number
+    companyPhone:  '',
+    companyEmail:  '',
+    companyWebsite:'',
+    bankName:      '',
+    accountNumber: '',
+    ifscCode:      '',
+    accountHolder: '',
+    termsAndConditions: 'Payment is due within the specified period.\nLate payments may attract interest charges.\nThis is a computer generated document.',
+    footerNote:    'Thank you for your business!',
+    showBankDetails: true,
+    showTerms:      true,
+    showSignature:  true,
+    signatureLabel: 'Authorized Signatory',
+  }
+
+When saving PDF settings:
+  const savePdfSettings = async (newPdfSettings) => {
+    const updated = { ...settings, pdf: newPdfSettings };
+    setSettings(updated);
+    // Also persist to Firestore
+    const adminId = currentUser?.adminId || currentUser?.id;
+    await updateDoc(doc(db, 'settings', adminId), { pdf: newPdfSettings });
+  };
+
+── B. PDF TEMPLATE DESIGNER COMPONENT ──
+
+function PDFTemplateDesigner({ settings, onSave, onClose }) {
+  const pdf = settings?.pdf || {};
+  const [form, setForm] = useState({ ...DEFAULT_PDF_SETTINGS, ...pdf });
+
+  TEMPLATE PREVIEW CARDS (4 options, shown as visual mini cards):
+
+    CLASSIC  — White bg, black header bar, serif feel, gray table headers, simple lines
+    MODERN   — White bg, gradient header (accent color), clean sans-serif, bold totals
+    MINIMAL  — White bg, thin rule lines only, no color fills, maximum whitespace
+    BOLD     — White bg, large colored sidebar strip on left, big numbers, accent headers
+
+  Each template card:
+    - 120×80px preview thumbnail (rendered as a div, not image)
+    - Template name label
+    - "Selected" checkmark badge when active
+
+  Accent Color Picker:
+    <label>Brand Color</label>
+    <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
+      {['#6366f1','#10b981','#f59e0b','#3b82f6','#ef4444','#8b5cf6','#ec4899','#000000'].map(c => (
+        <div key={c} onClick={() => setForm({...form, accentColor:c})}
+          style={{ width:28, height:28, borderRadius:8, background:c, cursor:'pointer',
+            border: form.accentColor===c ? '3px solid var(--text)' : '2px solid transparent' }} />
+      ))}
+      <input type="color" value={form.accentColor}
+        onChange={e => setForm({...form, accentColor:e.target.value})}
+        style={{ width:28, height:28, border:'none', borderRadius:8, cursor:'pointer', padding:0 }} />
+    </div>
+
+  Logo Upload:
+    <label>Company Logo</label>
+    <div style={{ border:'2px dashed var(--border)', borderRadius:12, padding:24, textAlign:'center' }}>
+      {form.logo
+        ? <img src={form.logo} style={{ maxHeight:80, maxWidth:200, objectFit:'contain' }} />
+        : <div style={{ color:'var(--text-muted)' }}>Click to upload logo</div>
+      }
+      <input type="file" accept="image/*" onChange={(e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        if (file.size > 500000) { alert('Logo must be under 500KB'); return; }
+        const reader = new FileReader();
+        reader.onload = (ev) => setForm({...form, logo: ev.target.result});
+        reader.readAsDataURL(file);
+      }} style={{ opacity:0, position:'absolute', inset:0, cursor:'pointer' }} />
+    </div>
+    {form.logo && <button onClick={() => setForm({...form,logo:null})} className="fh-btn fh-btn-danger">Remove Logo</button>}
+
+  Company Details fields (in 2-col grid):
+    GST Number, Phone, Email, Website
+
+  Bank Details (collapsible section):
+    Bank Name, Account Number, IFSC Code, Account Holder Name
+    Toggle: [Show Bank Details on Invoice ✓]
+
+  Terms & Conditions:
+    <textarea rows={6} value={form.termsAndConditions}
+      onChange={e => setForm({...form, termsAndConditions:e.target.value})}
+      placeholder="Enter terms and conditions..." style={{...inputStyle, resize:'vertical'}} />
+
+  Footer Note:
+    <input value={form.footerNote} onChange={e=>setForm({...form,footerNote:e.target.value})}
+      placeholder="Thank you for your business!" style={inputStyle} />
+
+  Signature Label:
+    <input value={form.signatureLabel} onChange={e=>setForm({...form,signatureLabel:e.target.value})}
+      placeholder="Authorized Signatory" style={inputStyle} />
+
+  Toggles:
+    [✓] Show Bank Details  [✓] Show Terms & Conditions  [✓] Show Signature Line
+
+  Sticky footer: [Cancel] [💾 Save PDF Settings]
+    On save: await savePdfSettings(form); addToast('PDF settings saved!'); onClose();
+}
+
+── C. PDFDocument COMPONENT ──
+
+The single source of truth for the rendered PDF. Returns JSX that looks like a professional document.
+Used for both in-app preview AND the actual html2canvas capture.
+
+function PDFDocument({ type, data, settings, clients, vendors }) {
+  const pdf = settings?.pdf || {};
+  const template = pdf.template || 'modern';
+  const accent = pdf.accentColor || '#6366f1';
+
+  // Resolve client/vendor info
+  const party = type === 'purchase'
+    ? vendors?.find(v => v.id === data.vendorId) || { name: data.vendorName }
+    : clients?.find(c => c.id === data.clientId) || { name: data.clientName };
+
+  // TEMPLATE LAYOUTS — render different JSX based on template value:
+
+  ── MODERN TEMPLATE ──
+    Header: Gradient bar (accent color) full width 80px tall
+      Left inside: logo image (if pdf.logo) OR company name in white
+      Right inside: document type label (INVOICE/PURCHASE BILL/QUOTATION) in white
+
+    Below header:
+      Left col: Company details (name, address, GST, phone, email)
+      Right col: Bill To/From (party name, address, GSTIN), dates block, doc#
+
+  ── CLASSIC TEMPLATE ──
+    Header: Plain dark (#1a1a1a) bar 60px, white text
+    Body: traditional layout with horizontal rules
+
+  ── MINIMAL TEMPLATE ──
+    No colored bars. Just typography. Company name in 28px bold.
+    All sections separated by 1px rules only.
+
+  ── BOLD TEMPLATE ──
+    Left sidebar: 20px accent-color strip on far left edge
+    Company name in 32px, accent color
+    Document type label: 14px uppercase, accent color
+
+  ALL TEMPLATES SHARE these sections:
+
+  PARTY BLOCK:
+    "BILL TO" (for invoice/quotation) or "BILL FROM" (for purchase):
+    party.name (bold), party.address, party.gstNumber || data.customerGST
+
+  DATE BLOCK (shown right-aligned):
+    Document #: {data.invoiceNumber || data.billNumber || data.quoteNumber}
+    Issue Date: {fmtDate(data.issueDate || data.billDate)}
+    Due/Valid Until: {fmtDate(data.dueDate || data.validUntil)}
+    PO Number: {data.poNumber} (if provided)
+    Place of Supply: {data.placeOfSupply} (if provided)
+
+  COMPANY GST BLOCK (if companyGST or data.companyGST present):
+    "GSTIN: {pdf.companyGST || data.companyGST}"
+    "Customer GSTIN: {data.customerGST}" (if provided)
+
+  LINE ITEMS TABLE (HTML table, full width):
+    <table style={{ width:'100%', borderCollapse:'collapse', margin:'24px 0' }}>
+      <thead style={{ background: accent + '15' }}>
+        <tr>
+          <th>#</th>
+          <th style={{ textAlign:'left', padding:'10px 12px' }}>Description</th>
+          <th>HSN/SAC</th>
+          <th>Qty</th>
+          <th>Unit</th>
+          <th>Rate</th>
+          <th>Disc%</th>
+          <th>Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {data.lineItems.map((item, i) => {
+          const lineAmt = Number(item.quantity||1) * Number(item.unitPrice||0) * (1-(Number(item.discountPct||0)/100));
+          return (
+            <tr key={i} style={{ borderBottom:'1px solid #e5e7eb',
+              background: i%2===0 ? '#fff' : '#f9fafb' }}>
+              <td style={{ padding:'10px 12px', textAlign:'center', color:'#6b7280' }}>{i+1}</td>
+              <td style={{ padding:'10px 12px' }}>
+                <div style={{ fontWeight:600 }}>{item.description}</div>
+                {item.productCode && <div style={{ fontSize:11, color:'#9ca3af' }}>Code: {item.productCode}</div>}
+                {item.longDescription && <div style={{ fontSize:12, color:'#6b7280', marginTop:4 }}>{item.longDescription}</div>}
+              </td>
+              <td style={{ padding:'10px 12px', textAlign:'center', fontSize:12 }}>{item.hsn||'—'}</td>
+              <td style={{ padding:'10px 12px', textAlign:'center' }}>{item.quantity}</td>
+              <td style={{ padding:'10px 12px', textAlign:'center', fontSize:12 }}>{item.unit||'—'}</td>
+              <td style={{ padding:'10px 12px', textAlign:'right' }}>{fmt(item.unitPrice)}</td>
+              <td style={{ padding:'10px 12px', textAlign:'center', fontSize:12 }}>{item.discountPct||0}%</td>
+              <td style={{ padding:'10px 12px', textAlign:'right', fontWeight:700 }}>{fmt(lineAmt)}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+
+  TOTALS BLOCK (right-aligned, 280px wide):
+    Row: Subtotal | {fmt(data.subtotal)}
+    Row (if discountAmount>0): Discount | -{fmt(data.discountAmount)} [red]
+    ── if taxMode === 'gst': ──
+    Row: Taxable Amount | {fmt(data.taxableAmount)}
+    Row (if cgstAmount>0): CGST ({data.cgstRate}%) | {fmt(data.cgstAmount)}
+    Row (if sgstAmount>0): SGST ({data.sgstRate}%) | {fmt(data.sgstAmount)}
+    Row (if igstAmount>0): IGST ({data.igstRate}%) | {fmt(data.igstAmount)}
+    Thick border line
+    Row: GRAND TOTAL | {fmt(data.grandTotal)} [large, bold, accent color]
+    ── if taxMode !== 'gst': ──
+    Row: TOTAL AMOUNT | {fmt(data.grandTotal)} [large, bold]
+
+  Amount in Words:
+    "Total Amount (in words): {amountToWords(data.grandTotal)} Only"
+    Implement basic amountToWords() for Indian numbering (supports up to crores)
+
+  PAYMENT STATUS STAMP (if invoice.status === 'paid'):
+    Diagonal stamp: "PAID" in large text, green, 45° rotation, opacity 0.15
+    Positioned absolute over totals area
+
+  BANK DETAILS SECTION (if pdf.showBankDetails && pdf.bankName):
+    Box: "Payment Details"
+    Bank: {pdf.bankName}  Account#: {pdf.accountNumber}
+    IFSC: {pdf.ifscCode}  A/C Name: {pdf.accountHolder}
+
+  NOTES SECTION (if data.notes):
+    Gray background box with data.notes text
+
+  TERMS & CONDITIONS (if pdf.showTerms && pdf.termsAndConditions):
+    Small text, gray, "Terms & Conditions" header
+
+  SIGNATURE SECTION (if pdf.showSignature):
+    Right-aligned box:
+    Long blank line (_________________________)
+    "{pdf.signatureLabel}" centered below
+
+  FOOTER:
+    {pdf.footerNote} centered
+    "This is a computer generated document." small gray text
+}
+
+── D. PDFPreviewModal COMPONENT ──
+
+function PDFPreviewModal({ open, onClose, onDownload, type, data, settings, clients, vendors, isLoading }) {
+  if (!open) return null;
+  return (
+    <>
+      <div onClick={onClose} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.7)',
+        zIndex:900, backdropFilter:'blur(6px)' }} />
+      <div style={{ position:'fixed', top:0, right:0, left:0, bottom:0, zIndex:901,
+        display:'flex', flexDirection:'column', alignItems:'center', padding:'20px' }}>
+
+        {/* Toolbar */}
+        <div style={{ width:'100%', maxWidth:900, display:'flex', justifyContent:'space-between',
+          alignItems:'center', marginBottom:12 }}>
+          <div style={{ fontSize:15, fontWeight:800, color:'#fff' }}>
+            📄 Preview — {data?.invoiceNumber || data?.billNumber || data?.quoteNumber}
+          </div>
+          <div style={{ display:'flex', gap:8 }}>
+            <button onClick={onDownload} disabled={isLoading}
+              className="fh-btn fh-btn-primary">
+              {isLoading ? '⏳ Generating...' : '⬇ Download PDF'}
+            </button>
+            <button onClick={onClose} className="fh-btn fh-btn-secondary"
+              style={{ color:'#fff', border:'1px solid rgba(255,255,255,0.3)' }}>✕ Close</button>
+          </div>
+        </div>
+
+        {/* Preview area — scrollable */}
+        <div style={{ flex:1, width:'100%', maxWidth:900, overflowY:'auto',
+          background:'#e5e7eb', borderRadius:16, padding:24 }}>
+          <div style={{ background:'#fff', borderRadius:8, padding:0, minHeight:1100,
+            boxShadow:'0 4px 24px rgba(0,0,0,0.15)', fontFamily:'Arial, sans-serif' }}>
+            <PDFDocument type={type} data={data} settings={settings}
+              clients={clients} vendors={vendors} />
+          </div>
+        </div>
+
+      </div>
+    </>
+  );
+}
+
+── E. generatePDF() FUNCTION ──
+
+const generatePDF = async (type, data, settings, clients, vendors, addToast, setLoading) => {
+  try {
+    if (setLoading) setLoading(true);
+
+    // Create hidden container
+    const container = document.createElement('div');
+    container.style.cssText = 'position:fixed;left:-9999px;top:0;width:794px;z-index:-1;font-family:Arial,sans-serif;';
+    document.body.appendChild(container);
+
+    // Render PDFDocument into it using ReactDOM
+    // Since we can't use ReactDOM.render (React 18), use a hidden ref div approach:
+    // Alternative: Use a renderToStaticMarkup-like approach by setting innerHTML
+    // BEST APPROACH: Create a ref-based hidden div that is always mounted in DOM
+
+    // The hidden div is always mounted (display:none parent) and shown temporarily:
+    // Managed with a global ref in FinanceHub root component
+    // Set its data, call html2canvas on it, then clear it
+
+    // Multi-page handling:
+    const canvas = await html2canvas(container, {
+      scale: 2, useCORS: true, backgroundColor: '#ffffff',
+      logging: false, allowTaint: false
+    });
+    document.body.removeChild(container);
+
+    const imgData = canvas.toDataURL('image/png');
+    const pdf = new jsPDF({ orientation:'portrait', unit:'mm', format:'a4' });
+    const pdfW = pdf.internal.pageSize.getWidth();
+    const pdfH = pdf.internal.pageSize.getHeight();
+    const imgH = (canvas.height * pdfW) / canvas.width;
+
+    let remaining = imgH;
+    let position = 0;
+    pdf.addImage(imgData, 'PNG', 0, position, pdfW, imgH);
+    remaining -= pdfH;
+
+    while (remaining > 0) {
+      position -= pdfH;
+      pdf.addPage();
+      pdf.addImage(imgData, 'PNG', 0, position, pdfW, imgH);
+      remaining -= pdfH;
+    }
+
+    const docNum = data.invoiceNumber || data.billNumber || data.quoteNumber || 'document';
+    pdf.save(`${docNum}.pdf`);
+    if (addToast) addToast(`PDF downloaded: ${docNum}.pdf`, 'success');
+  } catch (err) {
+    if (addToast) addToast('PDF generation failed: ' + err.message, 'error');
+  } finally {
+    if (setLoading) setLoading(false);
+  }
+};
+
+IMPLEMENTATION NOTE FOR PDF RENDERING:
+  Since html2canvas requires an actual DOM node (not a React virtual DOM), the cleanest
+  approach in a single-file component is:
+  1. Keep a hidden div ref at the FinanceHub root: const pdfRenderRef = useRef();
+  2. When PDF is requested, set a `pdfRenderData` state: { type, data }
+  3. The hidden div renders: <div ref={pdfRenderRef} style={{position:'fixed',left:'-9999px',top:0,width:794}}>
+       {pdfRenderData && <PDFDocument {...pdfRenderData} settings={settings} clients={clients} vendors={vendors} />}
+     </div>
+  4. After setting pdfRenderData, use setTimeout(300) then call html2canvas(pdfRenderRef.current)
+  5. After capture, clear pdfRenderData
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 5 — ENHANCED LINE ITEMS (used in all bill creation forms)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Each line item object has these fields:
+  {
+    id:               string (Date.now()),
+    description:      string,  // short name — REQUIRED
+    longDescription:  string,  // detailed product description — Optional
+    productCode:      string,  // SKU / product code — Optional
+    hsn:              string,  // HSN or SAC code — Optional
+    unit:             string,  // 'pcs' | 'hrs' | 'months' | 'kg' | 'lt' | 'nos' | custom
+    quantity:         number,
+    unitPrice:        number,
+    discountPct:      number,  // % discount on this line only (0–100)
+  }
+
+Unit options dropdown (common): pcs / hrs / days / months / kg / lt / nos / set / sqft / running metre
+
+Line Items table in CREATE FORM — updated columns:
+  [Description + Product Code] | [Long Desc toggle ▾] | [HSN] | [Qty] | [Unit] | [Rate] | [Disc%] | [Amount] | [✕]
+
+The [Long Desc ▾] button toggles an extra text row below that line item:
+  <textarea placeholder="Optional: detailed product/service description..." rows={2} />
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 6 — ENHANCED INVOICE CREATE FORM (GST numbers + Place of Supply)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+In the Create Invoice / Purchase / Quotation drawer, add a "GST & Compliance" section:
+
+  ── GST & COMPLIANCE SECTION ──
+  <div style={{ background:'var(--surface-2)', borderRadius:12, padding:16, marginBottom:16 }}>
+    <div style={{ fontWeight:800, marginBottom:12, fontSize:13 }}>GST & Compliance</div>
+    <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
+
+      {/* Company GST — pre-filled from settings.pdf.companyGST */}
+      <div style={fieldWrap}>
+        <label style={labelStyle}>Your GSTIN</label>
+        <input value={form.companyGST} onChange={e=>setForm({...form,companyGST:e.target.value})}
+          placeholder="29AABCT1332L1ZN" style={inputStyle} />
+      </div>
+
+      {/* Customer GST — entered per invoice */}
+      <div style={fieldWrap}>
+        <label style={labelStyle}>Customer GSTIN (Optional)</label>
+        <input value={form.customerGST} onChange={e=>setForm({...form,customerGST:e.target.value})}
+          placeholder="Leave blank if unregistered" style={inputStyle} />
+      </div>
+
+      {/* Place of Supply — Indian states dropdown */}
+      <div style={fieldWrap}>
+        <label style={labelStyle}>Place of Supply</label>
+        <select value={form.placeOfSupply} onChange={e=>{
+          setForm(f=>({...f, placeOfSupply:e.target.value,
+            // Auto-switch GST type based on supply place vs company state
+            gstType: e.target.value === (settings?.companyState||'') ? 'intrastate' : 'interstate'
+          }));
+        }} style={inputStyle}>
+          <option value="">-- Select State --</option>
+          {INDIAN_STATES.map(s => <option key={s} value={s}>{s}</option>)}
+        </select>
+      </div>
+
+      {/* Reverse Charge toggle */}
+      <div style={{ display:'flex', alignItems:'center', gap:8, paddingTop:24 }}>
+        <input type="checkbox" checked={form.reverseCharge||false}
+          onChange={e=>setForm({...form,reverseCharge:e.target.checked})} id="rc" />
+        <label htmlFor="rc" style={{ fontSize:13, cursor:'pointer' }}>Reverse Charge Applicable</label>
+      </div>
+    </div>
+  </div>
+
+INDIAN_STATES constant (array of all 36 Indian states/UTs):
+  const INDIAN_STATES = ['Andaman and Nicobar Islands','Andhra Pradesh','Arunachal Pradesh',
+    'Assam','Bihar','Chandigarh','Chhattisgarh','Dadra and Nagar Haveli and Daman and Diu',
+    'Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jammu and Kashmir','Jharkhand',
+    'Karnataka','Kerala','Ladakh','Lakshadweep','Madhya Pradesh','Maharashtra','Manipur',
+    'Meghalaya','Mizoram','Nagaland','Odisha','Puducherry','Punjab','Rajasthan','Sikkim',
+    'Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal'];
+
+Form state additions:
+  companyGST: settings?.pdf?.companyGST || '',   // pre-fill from PDF settings
+  customerGST: '',
+  placeOfSupply: '',
+  reverseCharge: false,
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 7 — INDIVIDUAL PAYMENT GENERATION
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Every payment record is individual and unique with its own receipt number.
+
+Payment record schema (saved to "payments" Firestore collection):
+  {
+    id:            'pay_' + Date.now(),
+    receiptNumber: 'PAY-XXXX',         // auto-generated from payments array
+    invoiceId:     string,
+    invoiceNumber: string,              // denormalized for easy display
+    clientId:      string,
+    clientName:    string,              // denormalized
+    amount:        number,
+    paymentDate:   string (YYYY-MM-DD),
+    paymentMode:   'cash'|'bank'|'upi'|'card'|'cheque',
+    reference:     string,             // UTR / cheque# / transaction ID
+    notes:         string,
+    recordedBy:    currentUser.id,
+    recordedByName: currentUser.name,
+    adminId:       currentAdminId,
+    createdAt:     new Date().toISOString(),
+  }
+
+When recording payment:
+  1. Auto-generate receiptNumber: nextDocNum(payments, 'PAY', 'receiptNumber')
+  2. Compute total paid for this invoice: sum of all payments where invoiceId === inv.id
+  3. If (alreadyPaid + thisPayment) >= invoice.grandTotal → update invoice status to 'paid'
+  4. Else → update invoice status to 'partial' + store paidAmount on invoice
+  5. Save payment record via onRecordPayment(paymentData)
+  6. addToast(`Payment recorded: ${receiptNumber}`)
+  7. Send notification: notifyUser(currentAdminId, { title:'💳 Payment Received', text:..., link:'finance', type:'payment_received' })
+
+PARTIAL PAYMENT DISPLAY on Invoice Card:
+  Show progress bar: (paidAmount / grandTotal * 100)%
+  "₹X,XXX of ₹X,XXX received"
+
+PAYMENT HISTORY in Invoice Detail View:
+  List all payments for this invoiceId from payments array
+  Each row: PAY-XXXX | date | mode icon | amount | reference | [📄 Receipt]
+
+INDIVIDUAL PAYMENT PDF DOWNLOAD:
+  [📄 Receipt] button on each payment → generates PDFDocument type='payment'
+  PDF template for payment receipt (simpler than invoice):
+    Header: "PAYMENT RECEIPT" + company info
+    Body:
+      Receipt#: PAY-XXXX
+      Invoice Ref: INV-XXXX (of ₹X,XXX total)
+      Amount Received: ₹X,XXX (large, green, bold)
+      Payment Date: DD Mon YYYY
+      Payment Mode: 🏦 Bank Transfer
+      Reference/UTR: XXXXXXXXXX
+    Amount in Words
+    Footer: "Payment received with thanks"
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 8 — SALES MODULE (updated with all new features)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+State:
+  activeFilter, search, sort, selectedInvoice,
+  showCreate, showDetail, showPreview, previewData, previewType,
+  isPDFLoading, datePreset, customFrom, customTo,
+  showPDFDesigner
+
+Filter pipeline (in order):
+  1. Date range filter: isInRange(inv.issueDate, dateRange.from, dateRange.to)
+  2. Status filter: getEffectiveStatus(inv) === activeFilter (or 'all')
+  3. Search: invoiceNumber.includes(search) || clientName.includes(search) || fmt(grandTotal).includes(search)
+  4. Sort: by date or amount
+
+INVOICE CARD updated:
+  - Urgency indicator: if getUrgency(inv) is critical → pulsing red dot + daysOverdue text
+  - If getUrgency(inv) is warning → amber dot + "Due in Xd"
+  - Payment progress bar below amount (shows % paid for partial payments)
+  - Quick action buttons on hover: [👁 View] [📄 PDF] [✓ Paid]
+
+DETAIL PANE actions updated:
+  [👁 Preview PDF] → opens PDFPreviewModal
+  [⬇ Download PDF] → generates PDF directly
+  [⚙ PDF Settings] → opens PDFTemplateDesigner drawer
+
+  "PDF Settings" (⚙ gear) icon button in the top right of detail pane header area.
+
+OVERDUE BANNER:
+  If any invoices in the filtered list have urgency=critical, show a summary banner at top:
+  <div style={{ background:'rgba(239,68,68,0.1)', border:'1px solid rgba(239,68,68,0.3)',
+    borderRadius:12, padding:'12px 16px', marginBottom:16, display:'flex',
+    justifyContent:'space-between', alignItems:'center' }}>
+    🔴 {overdueCount} invoice{overdueCount>1?'s':''} overdue — Total: {fmt(overdueSum)}
+    <button onClick={()=>setActiveFilter('overdue')} className="fh-btn fh-btn-danger" style={{fontSize:12}}>
+      View All Overdue →
+    </button>
+  </div>
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 9 — PURCHASES MODULE (updated)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Same as Sales but for purchase bills.
+All date filtering, PDF preview, PDF download, GST fields apply equally.
+[👁 Preview PDF] and [⬇ Download PDF] on each bill.
+Vendor's GSTIN auto-filled when selecting a known vendor from vendors list.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 10 — QUOTATIONS MODULE (updated)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Same as Sales, same date filtering, GST fields, PDF preview/download.
+"QUOTATION" label on PDF, "Valid Until" date shown.
+Expiry detection: if validUntil < today && status==='sent' → show as 'expired' in UI.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 11 — EXPENSES MODULE (updated with date filter + receipt PDF)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Same as V2 spec + date filtering on expense.date.
+[📄 Receipt] button on each card:
+  → calls PDF preview/download for type='expense'
+  → Expense Receipt PDF shows: category, desc, amount, vendor, date, payment method,
+     submitted by, approval status, approved by + stamp if approved
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 12 — PAYMENTS MODULE (updated with date filter + individual receipts)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Date filtering on payment.paymentDate.
+Each payment card has [👁 Preview] and [📄 Receipt] buttons.
+Preview opens PDFPreviewModal, Receipt downloads PDF.
+
+RECORD PAYMENT DRAWER (updated):
+  Additional field: Receipt Note (text, printed on receipt)
+  receiptNumber auto-generated on form open using nextDocNum(payments,'PAY','receiptNumber')
+  Show receiptNumber to user: "Receipt will be generated as PAY-XXXX"
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 13 — PDF SETTINGS ACCESS POINTS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Add a "PDF Settings" button in 3 places:
+  1. Top right of FinanceHub page header: [⚙ PDF Settings] button
+  2. In Invoice detail pane header: [⚙] icon button
+  3. In the PDF Preview toolbar: [⚙ Edit Template] button
+
+All three open the same PDFTemplateDesigner drawer.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 14 — REPORTS MODULE (updated with date filter + PDF export)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+All report views now respect the date range filter.
+[📄 Export PDF] button on each report tab → downloads a report PDF.
+[📊 Export CSV] button for tabular reports (GSTR-1, Expense Report).
+
+CSV export helper:
+  const exportCSV = (headers, rows, filename) => {
+    const csvContent = [
+      headers.join(','),
+      ...rows.map(row => row.map(cell => `"${String(cell).replace(/"/g,'""')}"`).join(','))
+    ].join('\n');
+    const blob = new Blob([csvContent], { type:'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href=url; a.download=filename; a.click();
+    URL.revokeObjectURL(url);
+  };
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 15 — ANIMATIONS, STYLE HELPERS, AND COMPLETE COMPONENT STRUCTURE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Add at top of FinanceHub return:
+<style>{`
+  @keyframes fade-in      { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:none} }
+  @keyframes slideInRight { from{transform:translateX(100%);opacity:0} to{transform:none;opacity:1} }
+  @keyframes pulse-red    { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  @keyframes spin         { to{transform:rotate(360deg)} }
+  .fh-card-hover { transition:transform .15s,box-shadow .15s; cursor:pointer; }
+  .fh-card-hover:hover { transform:translateY(-2px); box-shadow:0 8px 32px rgba(0,0,0,.12); }
+  .fh-selected  { border-color:var(--accent)!important; box-shadow:0 0 0 2px rgba(99,102,241,.2)!important; }
+  .fh-overdue   { border-left:3px solid #ef4444!important; }
+  .fh-input     { background:var(--surface);border:1.5px solid var(--border);
+                  border-radius:9px;padding:9px 13px;color:var(--text);
+                  font-size:14px;width:100%;outline:none;font-family:inherit;
+                  transition:border-color .15s; }
+  .fh-input:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(99,102,241,.12); }
+  .fh-btn { padding:9px 18px;border-radius:10px;font-size:13px;font-weight:700;
+            cursor:pointer;border:none;transition:all .15s;display:inline-flex;
+            align-items:center;gap:6px; }
+  .fh-btn:disabled { opacity:.5;cursor:not-allowed; }
+  .fh-btn-primary { background:var(--accent);color:#fff; }
+  .fh-btn-primary:hover:not(:disabled) { filter:brightness(1.1); }
+  .fh-btn-secondary { background:var(--surface-2);color:var(--text);border:1px solid var(--border); }
+  .fh-btn-danger  { background:rgba(239,68,68,.1);color:#ef4444;border:1px solid rgba(239,68,68,.2); }
+  .fh-btn-danger:hover:not(:disabled)  { background:#ef4444;color:#fff; }
+  .fh-btn-success { background:rgba(16,185,129,.1);color:#10b981;border:1px solid rgba(16,185,129,.2); }
+  .fh-btn-success:hover:not(:disabled) { background:#10b981;color:#fff; }
+  .fh-tab-active  { border-bottom:2px solid var(--accent)!important;color:var(--accent)!important;
+                    background:var(--surface-2)!important; }
+  .fh-urgency-dot { width:8px;height:8px;border-radius:50%;display:inline-block; }
+  .fh-urgency-critical { background:#ef4444;animation:pulse-red 1.2s infinite; }
+  .fh-urgency-warning  { background:#f59e0b; }
+  .fh-spinner { width:16px;height:16px;border:2px solid rgba(255,255,255,.3);
+               border-top-color:#fff;border-radius:50%;animation:spin .6s linear infinite; }
+  .fh-progress-bar { height:4px;border-radius:2px;background:var(--border);overflow:hidden; }
+  .fh-progress-fill { height:100%;border-radius:2px;background:#10b981;transition:width .3s; }
+  .fh-scroll::-webkit-scrollbar { width:4px; }
+  .fh-scroll::-webkit-scrollbar-thumb { background:var(--border);border-radius:2px; }
+`}</style>
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PART 16 — MAIN FinanceHub ROOT COMPONENT STRUCTURE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+export default function FinanceHub(props) {
+  const { currentUser, isDark, settings, setSettings, notifyUser,
+    clients, vendors, invoices, payments } = props;
+  const layout = useResponsive();
+  const [activeModule, setActiveModule] = useState('sales');
+  const [toasts, setToasts] = useState([]);
+  const [showPDFDesigner, setShowPDFDesigner] = useState(false);
+
+  // Hidden PDF render area (always mounted)
+  const pdfRenderRef = useRef();
+  const [pdfRenderData, setPdfRenderData] = useState(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
+
+  const addToast = useCallback((msg, type='success') => {
+    const id = Date.now();
+    setToasts(prev => [...prev, { id, msg, type }]);
+    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3500);
+  }, []);
+
+  const handlePreviewAndDownload = useCallback(async (type, data, download=false) => {
+    setPdfRenderData({ type, data });
+    await new Promise(r => setTimeout(r, 400)); // Let React render the hidden div
+    const el = pdfRenderRef.current;
+    if (!el) return;
+    setPdfLoading(true);
+    try {
+      const canvas = await html2canvas(el, { scale:2, useCORS:true, backgroundColor:'#ffffff', logging:false });
+      if (download) {
+        const pdf = new jsPDF({ orientation:'portrait', unit:'mm', format:'a4' });
+        const pdfW = pdf.internal.pageSize.getWidth();
+        const pdfH = pdf.internal.pageSize.getHeight();
+        const imgH = (canvas.height * pdfW) / canvas.width;
+        let pos = 0, rem = imgH;
+        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, pos, pdfW, imgH);
+        rem -= pdfH;
+        while (rem > 0) { pos -= pdfH; pdf.addPage(); pdf.addImage(canvas.toDataURL('image/png'),'PNG',0,pos,pdfW,imgH); rem -= pdfH; }
+        const docNum = data.invoiceNumber || data.receiptNumber || data.billNumber || data.quoteNumber || 'doc';
+        pdf.save(`${docNum}.pdf`);
+        addToast(`Downloaded: ${docNum}.pdf`);
+      }
+    } finally {
+      setPdfLoading(false);
+      if (download) setPdfRenderData(null);
+    }
+  }, [settings, addToast]);
+
+  const savePdfSettings = useCallback(async (newPdfSettings) => {
+    const adminId = currentUser?.adminId || currentUser?.id;
+    const updated = { ...settings, pdf: newPdfSettings };
+    setSettings(updated);
+    try { await updateDoc(doc(db, 'settings', adminId), { pdf: newPdfSettings }); } catch(e) {}
+  }, [settings, setSettings, currentUser]);
+
+  const moduleProps = {
+    ...props,
+    addToast,
+    handlePreviewAndDownload,
+    pdfLoading,
+    savePdfSettings,
+    layout,
+  };
+
+  return (
+    <div style={{ animation:'fade-in .3s ease', paddingBottom:80 }}>
+      <style>{/* All CSS from Part 15 above */}</style>
+
+      {/* Hidden PDF render target — always mounted */}
+      <div ref={pdfRenderRef} style={{ position:'fixed', left:'-9999px', top:0,
+        width:794, fontFamily:'Arial,sans-serif', zIndex:-999, pointerEvents:'none' }}>
+        {pdfRenderData && (
+          <PDFDocument type={pdfRenderData.type} data={pdfRenderData.data}
+            settings={settings} clients={clients} vendors={vendors} />
+        )}
+      </div>
+
+      {/* Page Header */}
+      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start',
+        marginBottom:24, flexWrap:'wrap', gap:12 }}>
+        <div>
+          <div style={{ fontSize:11, fontWeight:800, letterSpacing:2,
+            color:'var(--accent)', textTransform:'uppercase', marginBottom:4 }}>Finance & Billing</div>
+          <h1 style={{ fontSize:28, fontWeight:900, margin:0, letterSpacing:'-0.5px' }}>Finance Hub</h1>
+          <p style={{ color:'var(--text-muted)', fontSize:13, margin:'4px 0 0' }}>
+            Invoices · Bills · Payments · GST Reports
+          </p>
+        </div>
+        <div style={{ display:'flex', gap:8, alignItems:'center' }}>
+          <button onClick={() => setShowPDFDesigner(true)} className="fh-btn fh-btn-secondary">
+            ⚙ PDF Settings
+          </button>
+        </div>
+      </div>
+
+      {/* Sub-Nav */}
+      <div className="fh-scroll" style={{ display:'flex', gap:0, overflowX:'auto',
+        borderBottom:'2px solid var(--border)', marginBottom:28, scrollbarWidth:'none' }}>
+        {MODULES.map(m => (
+          <button key={m.id} onClick={() => setActiveModule(m.id)}
+            className={activeModule === m.id ? 'fh-tab-active' : ''}
+            style={{ padding:'10px 16px', background:'transparent', border:'none',
+              cursor:'pointer', whiteSpace:'nowrap', fontSize:13, fontWeight:700,
+              color:'var(--text-muted)', borderBottom:'2px solid transparent',
+              marginBottom:-2, borderRadius:'8px 8px 0 0', transition:'all .2s' }}>
+            {m.icon} {layout.isMobile ? '' : m.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Module Renderer */}
+      {activeModule === 'sales'      && <SalesModule      {...moduleProps} />}
+      {activeModule === 'purchases'  && <PurchasesModule  {...moduleProps} />}
+      {activeModule === 'quotations' && <QuotationsModule {...moduleProps} />}
+      {activeModule === 'expenses'   && <ExpensesModule   {...moduleProps} />}
+      {activeModule === 'payments'   && <PaymentsModule   {...moduleProps} />}
+      {activeModule === 'customers'  && <CustomersModule  {...moduleProps} />}
+      {activeModule === 'vendors'    && <VendorsModule    {...moduleProps} />}
+      {activeModule === 'reports'    && <ReportsModule    {...moduleProps} />}
+      {activeModule === 'insights'   && <InsightsModule   {...moduleProps} />}
+
+      {/* PDF Template Designer */}
+      {showPDFDesigner && (
+        <Drawer open title="⚙ PDF Template Settings" onClose={() => setShowPDFDesigner(false)} width={560}>
+          <PDFTemplateDesigner settings={settings} onSave={savePdfSettings}
+            onClose={() => setShowPDFDesigner(false)} addToast={addToast} />
+        </Drawer>
+      )}
+
+      {/* Toast Stack */}
+      <div style={{ position:'fixed', bottom:24, right:24, zIndex:9999,
+        display:'flex', flexDirection:'column', gap:8, pointerEvents:'none' }}>
+        {toasts.map(t => (
+          <div key={t.id} style={{ padding:'12px 20px', borderRadius:12, fontSize:13,
+            fontWeight:700, color:'#fff', boxShadow:'0 8px 24px rgba(0,0,0,.2)',
+            animation:'slideInRight .3s ease', pointerEvents:'all',
+            background: t.type==='error' ? '#ef4444' : '#10b981' }}>
+            {t.type==='error' ? '✕' : '✓'} {t.msg}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+QUALITY & COMPLETENESS CHECKLIST
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+✅ App.jsx — Overdue engine useEffect added (daily, localStorage gate, 8s delay)
+✅ App.jsx — notifyUser prop confirmed passed to MainApp
+
+✅ FinanceHub.jsx — All 9 modules present
+✅ Date filter (DateRangeFilter component + getDateRange + isInRange) on ALL modules
+✅ Overdue detection (getEffectiveStatus + getUrgency) — client-side, non-mutating
+✅ Overdue banner on Sales module with count + total + filter shortcut
+✅ Urgency dots on invoice/purchase cards (pulsing red for overdue, amber for due soon)
+
+✅ TaxToggle (With/Without Tax) on all document creation forms
+✅ GST section on create forms: company GSTIN, customer GSTIN, place of supply, reverse charge
+✅ INDIAN_STATES array for supply place dropdown
+✅ Tax auto-detect: intra vs inter state based on place of supply vs company state
+
+✅ Line items: longDescription, productCode, hsn, unit, discountPct fields
+✅ Long description toggle per line item
+✅ Unit dropdown with common options
+
+✅ Individual payments: receiptNumber (PAY-XXXX), all fields, auto-status update
+✅ Partial payment progress bar on invoice cards
+✅ Payment history in invoice detail (all PAY-XXXX for that invoice)
+
+✅ PDF system: single PDFDocument component used for ALL 7 types
+✅ 4 PDF templates: classic, modern, minimal, bold — different visual layouts
+✅ PDFPreviewModal — in-app view before download, scrollable, toolbar
+✅ PDFTemplateDesigner — logo upload (base64), color picker, 4 template cards,
+     terms & conditions, bank details, footer note, signature line, toggles
+✅ PDF settings persisted to Firestore settings doc via updateDoc
+✅ [👁 Preview] and [⬇ Download] buttons on all document types
+✅ [⚙ PDF Settings] accessible from page header + invoice detail + PDF preview toolbar
+✅ Amount in Words on all PDFs
+✅ PAID stamp on paid invoice PDFs
+✅ Multi-page PDF support via height loop
+✅ Hidden ref div approach for html2canvas (avoids ReactDOM issues)
+
+✅ CSVExport on GSTR-1 and Expense reports
+✅ PDFExport on all Reports module tabs
+
+✅ All async ops: try/catch + loading state + toast feedback
+✅ Empty states on all list views
+✅ Mobile responsive (isMobile shows emoji-only sub-nav, full-screen drawers)
+✅ All amounts: fmt() with en-IN locale
+✅ All dates: fmtDate() with en-IN locale
+✅ Drawer component reused for all slide-in panels
+✅ canEdit() gates on Create/Edit/Delete buttons
+✅ Employee role: sees only own expenses, read-only on other modules
+✅ No direct Firestore imports except for updateDoc (savePdfSettings)
+✅ File builds without errors
+
+╔══════════════════════════════════════════════════════════════════════════╗
+║ END OF PROMPT — 2 files to modify: App.jsx (add engine) + FinanceHub   ║
+║ Expected size: FinanceHub.jsx ~2200–3000 lines (single file, all in one)║
+╚══════════════════════════════════════════════════════════════════════════╝

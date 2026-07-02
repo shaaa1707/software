@@ -1,0 +1,1291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>QMEX — Hierarchy & Mind Map Master Plan</title>
+<style>
+  :root {
+    --owner: #f59e0b;
+    --admin: #8b5cf6;
+    --leader: #3b82f6;
+    --employee: #10b981;
+    --client: #f43f5e;
+    --bg: #0a0a0f;
+    --surface: #13131a;
+    --surface2: #1a1a24;
+    --border: #2a2a3a;
+    --text: #e8e8f0;
+    --muted: #6b6b80;
+    --accent: #6366f1;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+  }
+
+  /* ── NAV ── */
+  nav {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+    background: rgba(10,10,15,0.92);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 32px;
+    display: flex; align-items: center; gap: 8px;
+    height: 60px; overflow-x: auto;
+  }
+  nav a {
+    color: var(--muted); text-decoration: none; font-size: 12px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.5px;
+    padding: 6px 14px; border-radius: 8px; white-space: nowrap;
+    transition: all 0.2s;
+  }
+  nav a:hover, nav a.active { background: var(--surface2); color: var(--text); }
+  .nav-logo { font-size: 18px; font-weight: 900; color: var(--accent); margin-right: 16px; white-space: nowrap; }
+
+  /* ── LAYOUT ── */
+  main { padding-top: 60px; }
+  section {
+    padding: 80px 48px;
+    max-width: 1400px; margin: 0 auto;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* ── HERO ── */
+  .hero {
+    min-height: calc(100vh - 60px);
+    display: flex; flex-direction: column;
+    justify-content: center; align-items: center;
+    text-align: center;
+    background: radial-gradient(ellipse 120% 80% at 50% 50%, #1a0a3e 0%, var(--bg) 70%);
+    border-bottom: 1px solid var(--border);
+    padding: 80px 48px;
+    max-width: 100%;
+  }
+  .hero-badge {
+    display: inline-block;
+    background: linear-gradient(135deg, var(--accent)22, var(--accent)44);
+    border: 1px solid var(--accent)66;
+    color: var(--accent); font-size: 12px; font-weight: 800;
+    text-transform: uppercase; letter-spacing: 2px;
+    padding: 6px 20px; border-radius: 100px; margin-bottom: 32px;
+  }
+  .hero h1 {
+    font-size: clamp(40px, 6vw, 80px);
+    font-weight: 900; line-height: 1.05;
+    background: linear-gradient(135deg, #fff 0%, var(--accent) 60%, var(--owner) 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    margin-bottom: 24px;
+  }
+  .hero p {
+    font-size: 20px; color: var(--muted); max-width: 680px;
+    margin: 0 auto 48px;
+  }
+  .hero-stats {
+    display: flex; gap: 48px; justify-content: center; flex-wrap: wrap;
+  }
+  .hero-stat { text-align: center; }
+  .hero-stat .num { font-size: 40px; font-weight: 900; color: var(--accent); }
+  .hero-stat .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-top: 4px; }
+
+  /* ── SECTION HEADERS ── */
+  .section-tag {
+    display: inline-block;
+    font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 2px;
+    color: var(--accent); margin-bottom: 12px;
+  }
+  h2 {
+    font-size: clamp(28px, 4vw, 48px); font-weight: 900; margin-bottom: 16px;
+  }
+  .section-desc {
+    font-size: 17px; color: var(--muted); max-width: 700px; margin-bottom: 48px;
+  }
+
+  /* ── CARDS ── */
+  .cards { display: grid; gap: 20px; }
+  .cards-2 { grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); }
+  .cards-3 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .cards-5 { grid-template-columns: repeat(5, 1fr); }
+  @media (max-width: 900px) { .cards-5 { grid-template-columns: repeat(2, 1fr); } }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 28px;
+    transition: border-color 0.3s;
+  }
+  .card:hover { border-color: var(--accent)66; }
+  .card-icon {
+    font-size: 32px; margin-bottom: 16px;
+  }
+  .card h3 { font-size: 18px; font-weight: 800; margin-bottom: 8px; }
+  .card p, .card li { font-size: 14px; color: var(--muted); }
+  .card ul { padding-left: 16px; }
+  .card li { margin-bottom: 6px; }
+
+  /* ── TIER CARDS ── */
+  .tier-card {
+    border-radius: 20px; padding: 28px;
+    border: 2px solid transparent; position: relative; overflow: hidden;
+  }
+  .tier-card::before {
+    content: ''; position: absolute; inset: 0;
+    background: var(--tier-color); opacity: 0.06;
+  }
+  .tier-num {
+    font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: 2px;
+    color: var(--tier-color); margin-bottom: 8px;
+  }
+  .tier-card h3 { font-size: 22px; font-weight: 900; color: var(--tier-color); margin-bottom: 12px; }
+  .tier-card p { font-size: 14px; color: var(--muted); margin-bottom: 16px; }
+  .tier-card ul { list-style: none; }
+  .tier-card li {
+    font-size: 13px; color: var(--muted); padding: 5px 0;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .tier-card li:last-child { border-bottom: none; }
+  .tier-card li::before { content: '→'; color: var(--tier-color); font-weight: 900; }
+
+  /* ── FIRESTORE SCHEMA TABLE ── */
+  .schema-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px;
+  }
+  .schema-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+    overflow: hidden;
+  }
+  .schema-header {
+    padding: 16px 20px;
+    background: linear-gradient(135deg, var(--accent)22, transparent);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 12px;
+  }
+  .schema-header .coll { font-size: 15px; font-weight: 900; color: var(--accent); font-family: monospace; }
+  .schema-header .path { font-size: 12px; color: var(--muted); font-family: monospace; }
+  .schema-fields { padding: 16px 20px; }
+  .field-row {
+    display: flex; gap: 12px; padding: 6px 0;
+    border-bottom: 1px solid var(--border)88; font-size: 13px;
+  }
+  .field-row:last-child { border-bottom: none; }
+  .field-name { font-family: monospace; color: var(--text); font-weight: 700; min-width: 140px; }
+  .field-type { color: var(--owner); font-family: monospace; font-size: 12px; min-width: 70px; }
+  .field-desc { color: var(--muted); }
+  .field-key { background: var(--accent)22; color: var(--accent); font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 6px; text-transform: uppercase; }
+
+  /* ── ALGORITHM STEPS ── */
+  .algo-steps { display: flex; flex-direction: column; gap: 0; }
+  .algo-step {
+    display: flex; gap: 24px; align-items: flex-start;
+    padding: 24px 0; border-bottom: 1px solid var(--border);
+    position: relative;
+  }
+  .algo-step:last-child { border-bottom: none; }
+  .step-num {
+    width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
+    background: linear-gradient(135deg, var(--accent), #8b5cf6);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px; font-weight: 900; color: white;
+  }
+  .step-content h4 { font-size: 15px; font-weight: 800; margin-bottom: 6px; }
+  .step-content p { font-size: 14px; color: var(--muted); }
+  .step-content code {
+    display: inline-block; margin-top: 8px;
+    background: var(--surface2); border: 1px solid var(--border);
+    padding: 8px 14px; border-radius: 8px;
+    font-family: 'Fira Code', 'Courier New', monospace;
+    font-size: 13px; color: var(--owner);
+  }
+
+  /* ── MIND MAP VISUAL ── */
+  .mindmap-wrapper {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 24px;
+    padding: 40px; display: flex; justify-content: center;
+  }
+
+  /* ── FLOW DIAGRAM ── */
+  .flow {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 0;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 20px; padding: 32px; overflow-x: auto;
+  }
+  .flow-node {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px 20px; font-size: 13px; font-weight: 700;
+    white-space: nowrap; position: relative;
+  }
+  .flow-arrow {
+    color: var(--accent); font-size: 20px; font-weight: 900; padding: 0 8px; flex-shrink: 0;
+  }
+  .flow-node.highlight { background: var(--accent)22; border-color: var(--accent)66; color: var(--text); }
+
+  /* ── SPRINT ROADMAP ── */
+  .roadmap { display: flex; flex-direction: column; gap: 2px; }
+  .sprint-row {
+    display: grid; grid-template-columns: 120px 80px 1fr;
+    gap: 16px; align-items: center;
+    padding: 16px 20px; background: var(--surface); border-radius: 12px;
+    border: 1px solid var(--border); transition: border-color 0.2s;
+  }
+  .sprint-row:hover { border-color: var(--accent)44; }
+  .sprint-label { font-size: 13px; font-weight: 900; color: var(--accent); }
+  .sprint-days { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .sprint-desc { font-size: 14px; color: var(--text); }
+  .sprint-bar-wrap { height: 6px; background: var(--border); border-radius: 3px; margin-top: 6px; }
+  .sprint-bar { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--accent), #8b5cf6); }
+
+  /* ── ACCESS TABLE ── */
+  .access-table { width: 100%; border-collapse: collapse; }
+  .access-table th {
+    padding: 14px 16px; font-size: 12px; font-weight: 900; text-transform: uppercase;
+    letter-spacing: 1px; color: var(--muted); text-align: left;
+    border-bottom: 2px solid var(--border);
+  }
+  .access-table td {
+    padding: 14px 16px; font-size: 14px; border-bottom: 1px solid var(--border);
+  }
+  .access-table tr:last-child td { border-bottom: none; }
+  .check { color: #10b981; font-weight: 900; }
+  .cross { color: #f43f5e; }
+  .partial { color: var(--owner); }
+
+  /* ── CODE BLOCK ── */
+  .code-block {
+    background: #0d1117; border: 1px solid var(--border); border-radius: 16px;
+    padding: 28px; overflow-x: auto; margin-top: 16px;
+  }
+  .code-block pre {
+    font-family: 'Fira Code', 'Courier New', monospace;
+    font-size: 13px; line-height: 1.7; color: #e8e8f0;
+  }
+  .kw { color: #c792ea; }
+  .fn { color: #82aaff; }
+  .str { color: #c3e88d; }
+  .cm { color: #546e7a; }
+  .num { color: var(--owner); }
+  .prop { color: #f78c6c; }
+
+  /* ── CONTEXT MAP ── */
+  .context-map {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;
+  }
+  .ctx-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+    overflow: hidden;
+  }
+  .ctx-header {
+    padding: 14px 20px;
+    background: linear-gradient(135deg, var(--accent)33, transparent);
+    border-bottom: 1px solid var(--border);
+    font-size: 14px; font-weight: 900; font-family: monospace; color: var(--accent);
+  }
+  .ctx-exports { padding: 12px 20px; }
+  .ctx-export {
+    font-size: 12px; font-family: monospace; color: var(--muted);
+    padding: 4px 0; border-bottom: 1px solid var(--border)44;
+  }
+  .ctx-export:last-child { border-bottom: none; }
+  .ctx-export .name { color: var(--text); font-weight: 700; }
+
+  /* ── DELIVERABLES ── */
+  .deliverables { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+  .del-item {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+    padding: 20px 24px; display: flex; gap: 16px; align-items: flex-start;
+  }
+  .del-icon { font-size: 28px; flex-shrink: 0; }
+  .del-title { font-size: 15px; font-weight: 800; margin-bottom: 6px; }
+  .del-desc { font-size: 13px; color: var(--muted); }
+
+  /* ── FOOTER ── */
+  footer {
+    text-align: center; padding: 48px;
+    color: var(--muted); font-size: 13px;
+    border-top: 1px solid var(--border);
+  }
+  footer strong { color: var(--accent); }
+
+  /* ── ANIMATIONS ── */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(30px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  section { animation: fadeUp 0.5s ease both; }
+
+  /* ── SVG MINDMAP ── */
+  .svg-mindmap { max-width: 700px; width: 100%; }
+  .mm-center { fill: var(--accent); }
+  .mm-ring1 { fill: var(--admin); }
+  .mm-ring2 { fill: var(--leader); }
+  .mm-ring3 { fill: var(--employee); }
+  .mm-line { stroke: var(--border); stroke-width: 1.5; fill: none; stroke-dasharray: 4 4; }
+  .mm-label { fill: var(--text); font-size: 11px; font-weight: 700; text-anchor: middle; font-family: sans-serif; }
+  .mm-sub { fill: var(--muted); font-size: 9px; text-anchor: middle; font-family: sans-serif; }
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <span class="nav-logo">⬡ QMEX</span>
+  <a href="#overview">Overview</a>
+  <a href="#hierarchy">Hierarchy</a>
+  <a href="#firestore">Firestore</a>
+  <a href="#dataflow">Data Flow</a>
+  <a href="#mindmap">Mind Map</a>
+  <a href="#orgchart">Org Chart</a>
+  <a href="#profile">Profile</a>
+  <a href="#contexts">Contexts</a>
+  <a href="#access">Access</a>
+  <a href="#sprints">Sprints</a>
+  <a href="#deliverables">Deliverables</a>
+</nav>
+
+<main>
+
+<!-- HERO -->
+<section class="hero" id="overview">
+  <div class="hero-badge">Architecture Master Plan · V2</div>
+  <h1>QMEX Hierarchy<br>&amp; Mind Map System</h1>
+  <p>A complete architectural blueprint for the 5-tier organizational hierarchy, interactive profile mind maps, real-time org chart, and unified data model — built on React 18 + Firebase 11.</p>
+  <div class="hero-stats">
+    <div class="hero-stat"><div class="num">5</div><div class="label">Hierarchy Tiers</div></div>
+    <div class="hero-stat"><div class="num">8</div><div class="label">Build Sprints</div></div>
+    <div class="hero-stat"><div class="num">4</div><div class="label">React Contexts</div></div>
+    <div class="hero-stat"><div class="num">30+</div><div class="label">Action Functions</div></div>
+    <div class="hero-stat"><div class="num">3</div><div class="label">Mind Map Rings</div></div>
+  </div>
+</section>
+
+<!-- HIERARCHY SECTION -->
+<section id="hierarchy">
+  <div class="section-tag">01 · Tier System</div>
+  <h2>5-Tier RBAC Hierarchy</h2>
+  <p class="section-desc">Every user in QMEX belongs to exactly one tier. Three chain fields — <code style="color:var(--owner);background:var(--surface);padding:2px 8px;border-radius:6px;font-size:14px">ownerId · adminId · teamLeaderId</code> — link the entire tree together in Firestore.</p>
+
+  <div class="cards cards-5">
+
+    <div class="tier-card" style="--tier-color: var(--owner); border-color: var(--owner)44;">
+      <div class="tier-num">Tier 1</div>
+      <h3>👑 Owner</h3>
+      <p>The root node. Sees everything across all branches.</p>
+      <ul>
+        <li>Hires Admins</li>
+        <li>Views full org tree</li>
+        <li>All branches visible</li>
+        <li>Cannot be deleted</li>
+        <li>ownerId = self.id</li>
+      </ul>
+    </div>
+
+    <div class="tier-card" style="--tier-color: var(--admin); border-color: var(--admin)44;">
+      <div class="tier-num">Tier 2</div>
+      <h3>🛡 Admin</h3>
+      <p>Branch head. Scoped to own org only.</p>
+      <ul>
+        <li>Hires Team Leaders</li>
+        <li>Hires Employees</li>
+        <li>Hires Clients</li>
+        <li>adminId = self.id</li>
+        <li>ownerId → Owner</li>
+      </ul>
+    </div>
+
+    <div class="tier-card" style="--tier-color: var(--leader); border-color: var(--leader)44;">
+      <div class="tier-num">Tier 3</div>
+      <h3>🎯 Team Leader</h3>
+      <p>Cluster head. Manages a team of Employees.</p>
+      <ul>
+        <li>Manages team</li>
+        <li>Views team profiles</li>
+        <li>teamLeaderId = self</li>
+        <li>adminId → Admin</li>
+        <li>ownerId → Owner</li>
+      </ul>
+    </div>
+
+    <div class="tier-card" style="--tier-color: var(--employee); border-color: var(--employee)44;">
+      <div class="tier-num">Tier 4</div>
+      <h3>👤 Employee</h3>
+      <p>Individual contributor. Belongs to a team.</p>
+      <ul>
+        <li>Own profile only</li>
+        <li>Tasks + reports</li>
+        <li>Time logging</li>
+        <li>teamLeaderId → TL</li>
+        <li>adminId → Admin</li>
+      </ul>
+    </div>
+
+    <div class="tier-card" style="--tier-color: var(--client); border-color: var(--client)44;">
+      <div class="tier-num">Tier 5</div>
+      <h3>🤝 Client</h3>
+      <p>External node. Linked to an Admin branch.</p>
+      <ul>
+        <li>Own profile only</li>
+        <li>Project visibility</li>
+        <li>Invoice access</li>
+        <li>adminId → Admin</li>
+        <li>ownerId → Owner</li>
+      </ul>
+    </div>
+
+  </div>
+</section>
+
+<!-- FIRESTORE -->
+<section id="firestore">
+  <div class="section-tag">02 · Data Model</div>
+  <h2>Firestore Collections Architecture</h2>
+  <p class="section-desc">Eight core collections power the platform. Every document carries <strong>adminId</strong> as a scoping field, enabling O(1) branch-scoped queries via Firestore's <code style="color:var(--owner);background:var(--surface);padding:2px 8px;border-radius:6px;font-size:14px">where('adminId','==',id)</code>.</p>
+
+  <div class="schema-grid">
+
+    <div class="schema-card">
+      <div class="schema-header">
+        <div>
+          <div class="coll">users</div>
+          <div class="path">users/{uid}</div>
+        </div>
+        <span class="field-key" style="margin-left:auto">CORE</span>
+      </div>
+      <div class="schema-fields">
+        <div class="field-row"><span class="field-name">id</span><span class="field-type">string</span><span class="field-desc">Firebase Auth UID</span></div>
+        <div class="field-row"><span class="field-name">role</span><span class="field-type">enum</span><span class="field-desc">owner|admin|team_leader|employee|client</span></div>
+        <div class="field-row"><span class="field-name">ownerId</span><span class="field-type">string</span><span class="field-desc">Owner who created this branch</span></div>
+        <div class="field-row"><span class="field-name">adminId</span><span class="field-type">string</span><span class="field-desc">Admin managing this user (self if admin)</span></div>
+        <div class="field-row"><span class="field-name">teamLeaderId</span><span class="field-type">string?</span><span class="field-desc">Team leader (employees only)</span></div>
+        <div class="field-row"><span class="field-name">name, email</span><span class="field-type">string</span><span class="field-desc">Display name + auth email</span></div>
+        <div class="field-row"><span class="field-name">dept, avatar</span><span class="field-type">string?</span><span class="field-desc">Department + avatar initial/URL</span></div>
+        <div class="field-row"><span class="field-name">skills[]</span><span class="field-type">array</span><span class="field-desc">Skill tags shown on profile</span></div>
+        <div class="field-row"><span class="field-name">bio, status</span><span class="field-type">string?</span><span class="field-desc">About text + active|inactive</span></div>
+        <div class="field-row"><span class="field-name">joinDate</span><span class="field-type">ISO date</span><span class="field-desc">When they joined the org</span></div>
+      </div>
+    </div>
+
+    <div class="schema-card">
+      <div class="schema-header">
+        <div>
+          <div class="coll">tasks</div>
+          <div class="path">tasks/{id}</div>
+        </div>
+      </div>
+      <div class="schema-fields">
+        <div class="field-row"><span class="field-name">id</span><span class="field-type">string</span><span class="field-desc">Auto-generated task ID</span></div>
+        <div class="field-row"><span class="field-name">title</span><span class="field-type">string</span><span class="field-desc">Task title</span></div>
+        <div class="field-row"><span class="field-name">assignedTo</span><span class="field-type">string</span><span class="field-desc">User ID of assignee</span></div>
+        <div class="field-row"><span class="field-name">adminId</span><span class="field-type">string</span><span class="field-desc">Branch scoping field</span></div>
+        <div class="field-row"><span class="field-name">status</span><span class="field-type">enum</span><span class="field-desc">todo|in_progress|done|overdue</span></div>
+        <div class="field-row"><span class="field-name">dueDate</span><span class="field-type">ISO date</span><span class="field-desc">Task deadline</span></div>
+        <div class="field-row"><span class="field-name">priority</span><span class="field-type">enum</span><span class="field-desc">low|medium|high|urgent</span></div>
+        <div class="field-row"><span class="field-name">projectId</span><span class="field-type">string?</span><span class="field-desc">Optional parent project</span></div>
+      </div>
+    </div>
+
+    <div class="schema-card">
+      <div class="schema-header">
+        <div>
+          <div class="coll">reports</div>
+          <div class="path">reports/{id}</div>
+        </div>
+      </div>
+      <div class="schema-fields">
+        <div class="field-row"><span class="field-name">id</span><span class="field-type">string</span><span class="field-desc">rpt_ + timestamp</span></div>
+        <div class="field-row"><span class="field-name">taskId</span><span class="field-type">string</span><span class="field-desc">Task this report is against</span></div>
+        <div class="field-row"><span class="field-name">submittedBy</span><span class="field-type">string</span><span class="field-desc">User ID of submitter</span></div>
+        <div class="field-row"><span class="field-name">submittedByName</span><span class="field-type">string</span><span class="field-desc">Display name snapshot</span></div>
+        <div class="field-row"><span class="field-name">text</span><span class="field-type">string</span><span class="field-desc">Report body text</span></div>
+        <div class="field-row"><span class="field-name">adminId</span><span class="field-type">string</span><span class="field-desc">Branch scoping field</span></div>
+        <div class="field-row"><span class="field-name">createdAt</span><span class="field-type">ISO date</span><span class="field-desc">Submission timestamp</span></div>
+      </div>
+    </div>
+
+    <div class="schema-card">
+      <div class="schema-header">
+        <div>
+          <div class="coll">projects</div>
+          <div class="path">projects/{id}</div>
+        </div>
+      </div>
+      <div class="schema-fields">
+        <div class="field-row"><span class="field-name">id</span><span class="field-type">string</span><span class="field-desc">Auto-generated project ID</span></div>
+        <div class="field-row"><span class="field-name">name</span><span class="field-type">string</span><span class="field-desc">Project display name</span></div>
+        <div class="field-row"><span class="field-name">adminId</span><span class="field-type">string</span><span class="field-desc">Branch scoping field</span></div>
+        <div class="field-row"><span class="field-name">teamIds[]</span><span class="field-type">array</span><span class="field-desc">User IDs on this project</span></div>
+        <div class="field-row"><span class="field-name">clientId</span><span class="field-type">string?</span><span class="field-desc">Linked client user ID</span></div>
+        <div class="field-row"><span class="field-name">status</span><span class="field-type">enum</span><span class="field-desc">planning|active|complete|archived</span></div>
+        <div class="field-row"><span class="field-name">dueDate</span><span class="field-type">ISO date</span><span class="field-desc">Project deadline</span></div>
+      </div>
+    </div>
+
+    <div class="schema-card">
+      <div class="schema-header">
+        <div>
+          <div class="coll">timeLogs</div>
+          <div class="path">timeLogs/{id}</div>
+        </div>
+      </div>
+      <div class="schema-fields">
+        <div class="field-row"><span class="field-name">userId</span><span class="field-type">string</span><span class="field-desc">Who logged the time</span></div>
+        <div class="field-row"><span class="field-name">taskId</span><span class="field-type">string?</span><span class="field-desc">Task being worked on</span></div>
+        <div class="field-row"><span class="field-name">adminId</span><span class="field-type">string</span><span class="field-desc">Branch scoping field</span></div>
+        <div class="field-row"><span class="field-name">hours</span><span class="field-type">number</span><span class="field-desc">Time logged in hours</span></div>
+        <div class="field-row"><span class="field-name">date</span><span class="field-type">ISO date</span><span class="field-desc">Date of time entry</span></div>
+        <div class="field-row"><span class="field-name">note</span><span class="field-type">string?</span><span class="field-desc">Optional work note</span></div>
+      </div>
+    </div>
+
+    <div class="schema-card">
+      <div class="schema-header">
+        <div>
+          <div class="coll">attendance</div>
+          <div class="path">attendance/{id}</div>
+        </div>
+      </div>
+      <div class="schema-fields">
+        <div class="field-row"><span class="field-name">userId</span><span class="field-type">string</span><span class="field-desc">Who checked in</span></div>
+        <div class="field-row"><span class="field-name">adminId</span><span class="field-type">string</span><span class="field-desc">Branch scoping field</span></div>
+        <div class="field-row"><span class="field-name">date</span><span class="field-type">ISO date</span><span class="field-desc">Attendance date</span></div>
+        <div class="field-row"><span class="field-name">checkIn</span><span class="field-type">time</span><span class="field-desc">Check-in time HH:MM</span></div>
+        <div class="field-row"><span class="field-name">checkOut</span><span class="field-type">time?</span><span class="field-desc">Check-out time HH:MM</span></div>
+        <div class="field-row"><span class="field-name">status</span><span class="field-type">enum</span><span class="field-desc">present|absent|late|leave|LOP</span></div>
+      </div>
+    </div>
+
+    <div class="schema-card">
+      <div class="schema-header">
+        <div>
+          <div class="coll">comms</div>
+          <div class="path">comms/{id}</div>
+        </div>
+      </div>
+      <div class="schema-fields">
+        <div class="field-row"><span class="field-name">adminId</span><span class="field-type">string</span><span class="field-desc">Branch scoping field</span></div>
+        <div class="field-row"><span class="field-name">from</span><span class="field-type">string</span><span class="field-desc">Sender user ID</span></div>
+        <div class="field-row"><span class="field-name">to</span><span class="field-type">string</span><span class="field-desc">Recipient user ID or 'all'</span></div>
+        <div class="field-row"><span class="field-name">message</span><span class="field-type">string</span><span class="field-desc">Message body</span></div>
+        <div class="field-row"><span class="field-name">type</span><span class="field-type">enum</span><span class="field-desc">announcement|direct|alert</span></div>
+        <div class="field-row"><span class="field-name">timestamp</span><span class="field-type">ISO</span><span class="field-desc">When sent</span></div>
+        <div class="field-row"><span class="field-name">read</span><span class="field-type">bool</span><span class="field-desc">Has recipient read it</span></div>
+      </div>
+    </div>
+
+    <div class="schema-card">
+      <div class="schema-header">
+        <div>
+          <div class="coll">auditLogs</div>
+          <div class="path">auditLogs/{id}</div>
+        </div>
+      </div>
+      <div class="schema-fields">
+        <div class="field-row"><span class="field-name">action</span><span class="field-type">string</span><span class="field-desc">e.g. "Created Task"</span></div>
+        <div class="field-row"><span class="field-name">module</span><span class="field-type">string</span><span class="field-desc">e.g. "Tasks", "Finance"</span></div>
+        <div class="field-row"><span class="field-name">detail</span><span class="field-type">string</span><span class="field-desc">Human-readable description</span></div>
+        <div class="field-row"><span class="field-name">entityId</span><span class="field-type">string</span><span class="field-desc">ID of affected entity</span></div>
+        <div class="field-row"><span class="field-name">adminId</span><span class="field-type">string</span><span class="field-desc">Branch scoping field</span></div>
+        <div class="field-row"><span class="field-name">performedBy</span><span class="field-type">string</span><span class="field-desc">User who did the action</span></div>
+        <div class="field-row"><span class="field-name">timestamp</span><span class="field-type">ISO</span><span class="field-desc">When action occurred</span></div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- DATA FLOW -->
+<section id="dataflow">
+  <div class="section-tag">03 · Architecture</div>
+  <h2>Real-Time Data Flow</h2>
+  <p class="section-desc">Firebase Auth feeds into AppContext, which gates all Firestore subscriptions. DataContext opens <strong>onSnapshot</strong> listeners scoped by role — owners get all branches, admins get their branch only.</p>
+
+  <div class="flow">
+    <div class="flow-node highlight">Firebase Auth</div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-node">AppContext<br><small style="color:var(--muted)">currentUser · isDark</small></div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-node highlight">DataContext</div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-node">onSnapshot<br><small style="color:var(--muted)">users · tasks · projects</small></div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-node">ActionsContext<br><small style="color:var(--muted)">30+ write functions</small></div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-node highlight">NotificationsContext</div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-node">UI Components<br><small style="color:var(--muted)">OrgChart · Profile · Directory</small></div>
+  </div>
+
+  <div style="margin-top:24px" class="cards cards-2">
+    <div class="card">
+      <div class="card-icon">👑</div>
+      <h3>Owner Query Strategy</h3>
+      <p>When <code style="color:var(--owner)">currentUser.role === 'owner'</code>, DataContext fires a secondary query:</p>
+      <div class="code-block"><pre><span class="cm">// Fetch all admins in owner's network</span>
+<span class="fn">where</span>(<span class="str">'ownerId'</span>, <span class="str">'=='</span>, owner.id)
+
+<span class="cm">// Then for each admin, fetch their branch</span>
+admins.<span class="fn">forEach</span>(admin => {
+  <span class="fn">where</span>(<span class="str">'adminId'</span>, <span class="str">'=='</span>, admin.id)
+})</pre></div>
+    </div>
+    <div class="card">
+      <div class="card-icon">🛡</div>
+      <h3>Admin Query Strategy</h3>
+      <p>Admins have <code style="color:var(--owner)">adminId = self.id</code>. A single query fetches their entire branch:</p>
+      <div class="code-block"><pre><span class="cm">// All users, tasks, projects for this branch</span>
+<span class="fn">where</span>(<span class="str">'adminId'</span>, <span class="str">'=='</span>, currentAdminId)
+
+<span class="cm">// This returns team leaders, employees,</span>
+<span class="cm">// clients — everyone in the branch</span></pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- MIND MAP -->
+<section id="mindmap">
+  <div class="section-tag">04 · ProfileMindMap</div>
+  <h2>Radial Mind Map Component</h2>
+  <p class="section-desc">Every profile page renders a live, interactive SVG mind map with 3 concentric rings — relationships, entities, and stats — all computed from live Firestore data.</p>
+
+  <!-- SVG MIND MAP VISUAL -->
+  <div class="mindmap-wrapper" style="margin-bottom:40px">
+    <svg class="svg-mindmap" viewBox="0 0 700 700" xmlns="http://www.w3.org/2000/svg">
+      <!-- Rings (guides) -->
+      <circle cx="350" cy="350" r="120" fill="none" stroke="#2a2a3a" stroke-dasharray="6 6"/>
+      <circle cx="350" cy="350" r="220" fill="none" stroke="#2a2a3a" stroke-dasharray="6 6"/>
+      <circle cx="350" cy="350" r="300" fill="none" stroke="#2a2a3a" stroke-dasharray="6 6"/>
+
+      <!-- RING 1 lines -->
+      <line x1="350" y1="350" x2="350" y2="230" class="mm-line" stroke="#8b5cf666"/>
+      <line x1="350" y1="350" x2="454" y2="410" class="mm-line" stroke="#8b5cf666"/>
+      <line x1="350" y1="350" x2="246" y2="410" class="mm-line" stroke="#8b5cf666"/>
+
+      <!-- RING 2 lines -->
+      <line x1="350" y1="350" x2="350" y2="130" class="mm-line" stroke="#3b82f666"/>
+      <line x1="350" y1="350" x2="540" y2="240" class="mm-line" stroke="#3b82f666"/>
+      <line x1="350" y1="350" x2="560" y2="440" class="mm-line" stroke="#3b82f666"/>
+      <line x1="350" y1="350" x2="350" y2="570" class="mm-line" stroke="#3b82f666"/>
+      <line x1="350" y1="350" x2="160" y2="440" class="mm-line" stroke="#3b82f666"/>
+      <line x1="350" y1="350" x2="140" y2="240" class="mm-line" stroke="#3b82f666"/>
+
+      <!-- RING 3 lines -->
+      <line x1="350" y1="350" x2="350" y2="50" class="mm-line" stroke="#10b98144"/>
+      <line x1="350" y1="350" x2="610" y2="175" class="mm-line" stroke="#10b98144"/>
+      <line x1="350" y1="350" x2="640" y2="470" class="mm-line" stroke="#10b98144"/>
+      <line x1="350" y1="350" x2="480" y2="640" class="mm-line" stroke="#10b98144"/>
+      <line x1="350" y1="350" x2="220" y2="640" class="mm-line" stroke="#10b98144"/>
+      <line x1="350" y1="350" x2="60" y2="470" class="mm-line" stroke="#10b98144"/>
+      <line x1="350" y1="350" x2="90" y2="175" class="mm-line" stroke="#10b98144"/>
+
+      <!-- CENTER NODE -->
+      <circle cx="350" cy="350" r="52" fill="#6366f133" stroke="#6366f1" stroke-width="2"/>
+      <text x="350" y="345" class="mm-label" style="fill:#6366f1;font-size:14px;font-weight:900">👤 You</text>
+      <text x="350" y="362" class="mm-sub" style="fill:#6366f188;font-size:11px">Profile Center</text>
+
+      <!-- RING 1 nodes (r=120) -->
+      <circle cx="350" cy="230" r="28" fill="#8b5cf622" stroke="#8b5cf6" stroke-width="1.5"/>
+      <text x="350" y="227" class="mm-label" style="fill:#8b5cf6;font-size:9px">🛡</text>
+      <text x="350" y="241" class="mm-sub">Manager</text>
+
+      <circle cx="454" cy="410" r="28" fill="#8b5cf622" stroke="#8b5cf6" stroke-width="1.5"/>
+      <text x="454" y="407" class="mm-label" style="fill:#8b5cf6;font-size:9px">👥</text>
+      <text x="454" y="421" class="mm-sub">Team</text>
+
+      <circle cx="246" cy="410" r="28" fill="#8b5cf622" stroke="#8b5cf6" stroke-width="1.5"/>
+      <text x="246" y="407" class="mm-label" style="fill:#8b5cf6;font-size:9px">🤝</text>
+      <text x="246" y="421" class="mm-sub">Clients</text>
+
+      <!-- RING 2 nodes (r=220) -->
+      <circle cx="350" cy="130" r="26" fill="#3b82f622" stroke="#3b82f6" stroke-width="1.5"/>
+      <text x="350" y="127" class="mm-label" style="fill:#3b82f6;font-size:9px">📋</text>
+      <text x="350" y="141" class="mm-sub">Projects</text>
+
+      <circle cx="540" cy="240" r="26" fill="#3b82f622" stroke="#3b82f6" stroke-width="1.5"/>
+      <text x="540" y="237" class="mm-label" style="fill:#3b82f6;font-size:9px">✅</text>
+      <text x="540" y="251" class="mm-sub">Tasks</text>
+
+      <circle cx="560" cy="440" r="26" fill="#3b82f622" stroke="#3b82f6" stroke-width="1.5"/>
+      <text x="560" y="437" class="mm-label" style="fill:#3b82f6;font-size:9px">🏢</text>
+      <text x="560" y="451" class="mm-sub">Dept</text>
+
+      <circle cx="350" cy="570" r="26" fill="#3b82f622" stroke="#3b82f6" stroke-width="1.5"/>
+      <text x="350" y="567" class="mm-label" style="fill:#3b82f6;font-size:9px">📄</text>
+      <text x="350" y="581" class="mm-sub">Reports</text>
+
+      <circle cx="160" cy="440" r="26" fill="#3b82f622" stroke="#3b82f6" stroke-width="1.5"/>
+      <text x="160" y="437" class="mm-label" style="fill:#3b82f6;font-size:9px">📅</text>
+      <text x="160" y="451" class="mm-sub">Attend.</text>
+
+      <circle cx="140" cy="240" r="26" fill="#3b82f622" stroke="#3b82f6" stroke-width="1.5"/>
+      <text x="140" y="237" class="mm-label" style="fill:#3b82f6;font-size:9px">🔔</text>
+      <text x="140" y="251" class="mm-sub">Activity</text>
+
+      <!-- RING 3 nodes (r=300) -->
+      <circle cx="350" cy="50" r="24" fill="#10b98122" stroke="#10b981" stroke-width="1.5"/>
+      <text x="350" y="47" class="mm-label" style="fill:#10b981;font-size:9px">⏱</text>
+      <text x="350" y="61" class="mm-sub">Hours</text>
+
+      <circle cx="610" cy="175" r="24" fill="#10b98122" stroke="#10b981" stroke-width="1.5"/>
+      <text x="610" y="172" class="mm-label" style="fill:#10b981;font-size:9px">📈</text>
+      <text x="610" y="186" class="mm-sub">Tasks Done</text>
+
+      <circle cx="640" cy="470" r="24" fill="#10b98122" stroke="#10b981" stroke-width="1.5"/>
+      <text x="640" y="467" class="mm-label" style="fill:#10b981;font-size:9px">✍</text>
+      <text x="640" y="481" class="mm-sub">Reports</text>
+
+      <circle cx="480" cy="640" r="24" fill="#10b98122" stroke="#10b981" stroke-width="1.5"/>
+      <text x="480" y="637" class="mm-label" style="fill:#10b981;font-size:9px">🗓</text>
+      <text x="480" y="651" class="mm-sub">Days In</text>
+
+      <circle cx="220" cy="640" r="24" fill="#10b98122" stroke="#10b981" stroke-width="1.5"/>
+      <text x="220" y="637" class="mm-label" style="fill:#10b981;font-size:9px">💰</text>
+      <text x="220" y="651" class="mm-sub">Earnings</text>
+
+      <circle cx="60" cy="470" r="24" fill="#10b98122" stroke="#10b981" stroke-width="1.5"/>
+      <text x="60" y="467" class="mm-label" style="fill:#10b981;font-size:9px">🎯</text>
+      <text x="60" y="481" class="mm-sub">Goals</text>
+
+      <circle cx="90" cy="175" r="24" fill="#10b98122" stroke="#10b981" stroke-width="1.5"/>
+      <text x="90" y="172" class="mm-label" style="fill:#10b981;font-size:9px">🏆</text>
+      <text x="90" y="186" class="mm-sub">Rank</text>
+
+      <!-- Legend -->
+      <rect x="20" y="620" width="12" height="12" rx="3" fill="#8b5cf6"/>
+      <text x="38" y="631" style="fill:#6b6b80;font-size:11px;font-family:sans-serif">Ring 1 · Relations</text>
+      <rect x="20" y="640" width="12" height="12" rx="3" fill="#3b82f6"/>
+      <text x="38" y="651" style="fill:#6b6b80;font-size:11px;font-family:sans-serif">Ring 2 · Entities</text>
+      <rect x="20" y="660" width="12" height="12" rx="3" fill="#10b981"/>
+      <text x="38" y="671" style="fill:#6b6b80;font-size:11px;font-family:sans-serif">Ring 3 · Stats</text>
+    </svg>
+  </div>
+
+  <h3 style="font-size:22px;font-weight:900;margin-bottom:24px">Rendering Algorithm — Step by Step</h3>
+  <div class="algo-steps">
+    <div class="algo-step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <h4>Fetch Profile Data</h4>
+        <p>Find the profile user from <code style="color:var(--muted)">users</code> array in DataContext. Identify their role and resolve relationships via chain fields.</p>
+        <code>const profile = users.find(u => u.id === profileId);</code>
+      </div>
+    </div>
+    <div class="algo-step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <h4>Build 3 Node Arrays</h4>
+        <p>Compute <code style="color:var(--muted)">relations[]</code> (manager, team, clients), <code style="color:var(--muted)">entities[]</code> (projects, tasks, dept), and <code style="color:var(--muted)">stats[]</code> (hours, attendance, completions) from live DataContext data.</p>
+      </div>
+    </div>
+    <div class="algo-step">
+      <div class="step-num">3</div>
+      <div class="step-content">
+        <h4>Calculate Angular Position</h4>
+        <p>Distribute nodes evenly around each ring using trigonometry. Each ring has its own radius <code style="color:var(--muted)">r</code>.</p>
+        <code>const angle = (index / total) * 2 * Math.PI;</code>
+      </div>
+    </div>
+    <div class="algo-step">
+      <div class="step-num">4</div>
+      <div class="step-content">
+        <h4>Compute X, Y Coordinates</h4>
+        <p>Convert polar coordinates (angle, radius) to Cartesian (x, y) relative to the SVG center point.</p>
+        <code>x = cx + r * Math.cos(angle - Math.PI/2);<br/>y = cy + r * Math.sin(angle - Math.PI/2);</code>
+      </div>
+    </div>
+    <div class="algo-step">
+      <div class="step-num">5</div>
+      <div class="step-content">
+        <h4>Draw Connector Lines</h4>
+        <p>SVG <code style="color:var(--muted)">&lt;line&gt;</code> elements from center (cx, cy) to each node. Animated with <code style="color:var(--muted)">stroke-dashoffset</code> keyframe for draw-in effect on mount.</p>
+      </div>
+    </div>
+    <div class="algo-step">
+      <div class="step-num">6</div>
+      <div class="step-content">
+        <h4>Render SVG Circles + Labels</h4>
+        <p>Each node = <code style="color:var(--muted)">&lt;circle&gt;</code> + <code style="color:var(--muted)">&lt;text&gt;</code> elements. Color coded by ring: Ring 1 = purple, Ring 2 = blue, Ring 3 = green.</p>
+      </div>
+    </div>
+    <div class="algo-step">
+      <div class="step-num">7</div>
+      <div class="step-content">
+        <h4>onClick Navigation</h4>
+        <p>Relation nodes navigate to <code style="color:var(--muted)">/profile/:id</code>, entity nodes navigate to their respective screen (tasks, projects, attendance).</p>
+        <code>onClick={() => navigate(`/profile/${node.userId}`)}</code>
+      </div>
+    </div>
+    <div class="algo-step">
+      <div class="step-num">8</div>
+      <div class="step-content">
+        <h4>Memoization + Animation</h4>
+        <p><code style="color:var(--muted)">useMemo</code> recalculates all node positions only when <code style="color:var(--muted)">profile</code>, <code style="color:var(--muted)">tasks</code>, or <code style="color:var(--muted)">users</code> change. <code style="color:var(--muted)">useEffect</code> triggers entrance animation on mount.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ORG CHART -->
+<section id="orgchart">
+  <div class="section-tag">05 · OrgChartScreen</div>
+  <h2>Tree Building Algorithm</h2>
+  <p class="section-desc">The org chart builds a recursive tree from the owner down. The critical fix: owner is always sourced from <code style="color:var(--owner);background:var(--surface);padding:2px 8px;border-radius:6px;font-size:14px">currentUser</code>, never just from the <code style="color:var(--owner);background:var(--surface);padding:2px 8px;border-radius:6px;font-size:14px">users</code> array, preventing the "Initialising forever" bug.</p>
+
+  <div class="cards cards-2">
+    <div>
+      <div class="algo-steps">
+        <div class="algo-step">
+          <div class="step-num">1</div>
+          <div class="step-content">
+            <h4>Identify Owner</h4>
+            <p>Always use <code style="color:var(--muted)">currentUser</code> as root if they are the owner — never depend solely on the <code style="color:var(--muted)">users</code> array which may be empty or admin-scoped.</p>
+          </div>
+        </div>
+        <div class="algo-step">
+          <div class="step-num">2</div>
+          <div class="step-content">
+            <h4>Merge allUsers</h4>
+            <p>Combine <code style="color:var(--muted)">currentUser</code> with the queried <code style="color:var(--muted)">users</code> array so the owner always appears even when DataContext hasn't returned their record yet.</p>
+          </div>
+        </div>
+        <div class="algo-step">
+          <div class="step-num">3</div>
+          <div class="step-content">
+            <h4>Detect Root Admins</h4>
+            <p>Find admins via triple OR: <code style="color:var(--muted)">ownerId === owner.id</code> (new field), <code style="color:var(--muted)">hiredBy === owner.id</code> (legacy), or <code style="color:var(--muted)">adminId === self.id</code> (self-admin pattern).</p>
+          </div>
+        </div>
+        <div class="algo-step">
+          <div class="step-num">4</div>
+          <div class="step-content">
+            <h4>buildNode() Recursion</h4>
+            <p>For each admin: attach team leaders → their employees. Also attach direct employees (no teamLeaderId) and clients. Returns <code style="color:var(--muted)">&#123; ...user, children[] &#125;</code>.</p>
+          </div>
+        </div>
+        <div class="algo-step">
+          <div class="step-num">5</div>
+          <div class="step-content">
+            <h4>renderNode() Traversal</h4>
+            <p><code style="color:var(--muted)">expandedNodes</code> Set controls which nodes show children. Search dims non-matching nodes. Filter buttons toggle client visibility.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="align-self:start">
+      <div class="card-icon">🌳</div>
+      <h3>Tree Structure</h3>
+      <div class="code-block"><pre><span class="prop">Owner</span> (root)
+  └── <span class="prop" style="color:var(--admin)">Admin A</span>
+  │     ├── <span class="prop" style="color:var(--leader)">Team Leader 1</span>
+  │     │     ├── <span class="prop" style="color:var(--employee)">Employee</span>
+  │     │     └── <span class="prop" style="color:var(--employee)">Employee</span>
+  │     ├── <span class="prop" style="color:var(--employee)">Employee (direct)</span>
+  │     └── <span class="prop" style="color:var(--client)">Client</span>
+  │
+  └── <span class="prop" style="color:var(--admin)">Admin B</span>
+        ├── <span class="prop" style="color:var(--leader)">Team Leader 2</span>
+        │     └── <span class="prop" style="color:var(--employee)">Employee</span>
+        └── <span class="prop" style="color:var(--client)">Client</span></pre>
+      </div>
+      <div style="margin-top:20px">
+        <h3>Key Bug Fixed</h3>
+        <p style="margin-top:8px;font-size:14px;color:var(--muted)"><strong style="color:var(--client)">Before:</strong> <code>users.find(role==='owner')</code> returned undefined because DataContext's adminId-scoped query doesn't include the owner themselves.</p>
+        <p style="margin-top:8px;font-size:14px;color:var(--muted)"><strong style="color:var(--employee)">After:</strong> <code>currentUser?.role === 'owner' ? currentUser : ...</code> — owner is always the root, tree never gets stuck.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PROFILE SCREEN -->
+<section id="profile">
+  <div class="section-tag">06 · UniversalProfileScreen</div>
+  <h2>Profile Screen Layout</h2>
+  <p class="section-desc">One unified profile component renders correctly for all 5 roles. Data shown is filtered by what the viewer is permitted to see based on their own role.</p>
+
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:24px;overflow:hidden;margin-bottom:40px">
+    <!-- Header band -->
+    <div style="background:linear-gradient(135deg,#1a1a30,var(--surface2));padding:32px;border-bottom:1px solid var(--border);display:flex;gap:24px;align-items:center">
+      <div style="width:80px;height:80px;border-radius:50%;background:var(--admin)22;border:3px solid var(--admin);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:900;color:var(--admin)">V</div>
+      <div>
+        <div style="font-size:24px;font-weight:900">Vishnu R.</div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">
+          <span style="background:var(--admin)22;color:var(--admin);font-size:11px;font-weight:800;padding:4px 12px;border-radius:100px;border:1px solid var(--admin)44;text-transform:uppercase">Admin</span>
+          <span style="color:var(--muted);font-size:13px">Engineering · Branch Head</span>
+          <span style="background:var(--employee)22;color:var(--employee);font-size:11px;font-weight:800;padding:4px 12px;border-radius:100px">● Active</span>
+        </div>
+      </div>
+      <div style="margin-left:auto;display:flex;gap:8px">
+        <div style="padding:10px 20px;border-radius:12px;border:1px solid var(--border);font-size:13px;font-weight:700;color:var(--muted)">✉ Message</div>
+        <div style="padding:10px 20px;border-radius:12px;background:var(--accent);font-size:13px;font-weight:700;color:white">✏ Edit</div>
+      </div>
+    </div>
+    <!-- Body -->
+    <div style="display:grid;grid-template-columns:2fr 3fr;gap:0">
+      <!-- Left -->
+      <div style="padding:32px;border-right:1px solid var(--border)">
+        <div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-bottom:16px">Contact Info</div>
+        <div style="font-size:14px;color:var(--muted);line-height:2.2">
+          <div>📧 vishnu@qmex.io</div>
+          <div>📱 +91 99999 00000</div>
+          <div>📍 Hyderabad, India</div>
+          <div>📅 Joined Jan 2025</div>
+        </div>
+        <div style="margin-top:24px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-bottom:12px">Skills</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+          <span style="background:var(--accent)22;color:var(--accent);font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;border:1px solid var(--accent)33">React</span>
+          <span style="background:var(--accent)22;color:var(--accent);font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;border:1px solid var(--accent)33">Firebase</span>
+          <span style="background:var(--accent)22;color:var(--accent);font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;border:1px solid var(--accent)33">Team Lead</span>
+          <span style="background:var(--accent)22;color:var(--accent);font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;border:1px solid var(--accent)33">Strategy</span>
+        </div>
+      </div>
+      <!-- Right (Mind Map placeholder) -->
+      <div style="padding:32px;display:flex;align-items:center;justify-content:center;min-height:280px;background:radial-gradient(ellipse at 50% 50%,var(--accent)0a,transparent 70%)">
+        <div style="text-align:center">
+          <div style="font-size:48px;margin-bottom:12px">🕸</div>
+          <div style="font-size:16px;font-weight:800;color:var(--accent)">ProfileMindMap.jsx</div>
+          <div style="font-size:13px;color:var(--muted);margin-top:6px">3-ring radial SVG renders here<br>Ring 1: Manager + Team + Clients<br>Ring 2: Projects + Tasks + Dept<br>Ring 3: Hours + Attendance + Stats</div>
+        </div>
+      </div>
+    </div>
+    <!-- Tabs -->
+    <div style="border-top:1px solid var(--border);display:flex;gap:0;padding:0 32px;overflow-x:auto">
+      <div style="padding:14px 20px;font-size:13px;font-weight:800;color:var(--accent);border-bottom:2px solid var(--accent);white-space:nowrap">Activity Feed</div>
+      <div style="padding:14px 20px;font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap">Tasks</div>
+      <div style="padding:14px 20px;font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap">Projects</div>
+      <div style="padding:14px 20px;font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap">Time Logs</div>
+      <div style="padding:14px 20px;font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap">Reports</div>
+      <div style="padding:14px 20px;font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap">Documents</div>
+    </div>
+  </div>
+</section>
+
+<!-- CONTEXTS -->
+<section id="contexts">
+  <div class="section-tag">07 · Context Architecture</div>
+  <h2>React Context Export Map</h2>
+  <p class="section-desc">Four context providers power the entire app. After the V5 fix, all function names match their context exports — no more "X is not defined" crashes.</p>
+
+  <div class="context-map">
+    <div class="ctx-card">
+      <div class="ctx-header">AppContext</div>
+      <div class="ctx-exports">
+        <div class="ctx-export"><span class="name">currentUser</span> — Firebase user doc</div>
+        <div class="ctx-export"><span class="name">isDark</span> — Theme toggle</div>
+        <div class="ctx-export"><span class="name">setIsDark</span> — Theme setter</div>
+        <div class="ctx-export"><span class="name">layout</span> — isMobile, width</div>
+        <div class="ctx-export"><span class="name">currentAdminId</span> — Scoping ID</div>
+      </div>
+    </div>
+    <div class="ctx-card">
+      <div class="ctx-header">DataContext</div>
+      <div class="ctx-exports">
+        <div class="ctx-export"><span class="name">users</span> — Live user list</div>
+        <div class="ctx-export"><span class="name">tasks</span> — Live tasks</div>
+        <div class="ctx-export"><span class="name">projects</span> — Live projects</div>
+        <div class="ctx-export"><span class="name">clients</span> — Live clients</div>
+        <div class="ctx-export"><span class="name">timeLogs</span> — Live time logs</div>
+        <div class="ctx-export"><span class="name">attendance</span> — Live attendance</div>
+        <div class="ctx-export"><span class="name">finance</span> — Live finance</div>
+        <div class="ctx-export"><span class="name">queryByAdmin()</span> — Scoped fetch</div>
+        <div class="ctx-export"><span class="name">queryByOwner()</span> — Cross-branch</div>
+      </div>
+    </div>
+    <div class="ctx-card">
+      <div class="ctx-header">ActionsContext</div>
+      <div class="ctx-exports">
+        <div class="ctx-export"><span class="name">createUser / updateUser / deleteUser</span></div>
+        <div class="ctx-export"><span class="name">createTask / onUpdateTask / deleteTask</span></div>
+        <div class="ctx-export"><span class="name">submitReport</span> — (V5: newly added)</div>
+        <div class="ctx-export"><span class="name">createProject / updateProject / deleteProject</span></div>
+        <div class="ctx-export"><span class="name">createInvoice / updateInvoice / deleteInvoice</span></div>
+        <div class="ctx-export"><span class="name">addTransaction / updateTransaction</span></div>
+        <div class="ctx-export"><span class="name">createExpense / approveExpense</span></div>
+        <div class="ctx-export"><span class="name">createShoot / updateShoot / deleteShoot</span></div>
+        <div class="ctx-export"><span class="name">updateCommLog</span> — (V5: was updateCommunication)</div>
+        <div class="ctx-export"><span class="name">handleLogin / handleLogout</span></div>
+      </div>
+    </div>
+    <div class="ctx-card">
+      <div class="ctx-header">NotificationsContext</div>
+      <div class="ctx-exports">
+        <div class="ctx-export"><span class="name">logAction()</span> — Audit log writer</div>
+        <div class="ctx-export"><span class="name">sendMessage()</span> — (V5: moved from Actions)</div>
+        <div class="ctx-export"><span class="name">markRead()</span> — (V5: moved from Actions)</div>
+        <div class="ctx-export"><span class="name">markNotificationAsRead()</span></div>
+        <div class="ctx-export"><span class="name">notifications[]</span> — Live notifications</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ACCESS CONTROL -->
+<section id="access">
+  <div class="section-tag">08 · Security</div>
+  <h2>Access Control Matrix</h2>
+  <p class="section-desc">ProtectedRoute wraps every screen with a role check. Roles are checked against an <code style="color:var(--owner);background:var(--surface);padding:2px 8px;border-radius:6px;font-size:14px">allowedRoles[]</code> array — unauthorized access redirects to the dashboard.</p>
+
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:20px;overflow:hidden;overflow-x:auto">
+    <table class="access-table">
+      <thead>
+        <tr>
+          <th>Screen / Capability</th>
+          <th style="color:var(--owner)">👑 Owner</th>
+          <th style="color:var(--admin)">🛡 Admin</th>
+          <th style="color:var(--leader)">🎯 Team Leader</th>
+          <th style="color:var(--employee)">👤 Employee</th>
+          <th style="color:var(--client)">🤝 Client</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Full Org Chart (all branches)</td>
+          <td class="check">✓ Full</td>
+          <td class="cross">✗</td>
+          <td class="cross">✗</td>
+          <td class="cross">✗</td>
+          <td class="cross">✗</td>
+        </tr>
+        <tr>
+          <td>Branch Org Chart</td>
+          <td class="check">✓</td>
+          <td class="check">✓</td>
+          <td class="partial">● Team only</td>
+          <td class="cross">✗</td>
+          <td class="cross">✗</td>
+        </tr>
+        <tr>
+          <td>View Any Profile</td>
+          <td class="check">✓ All</td>
+          <td class="partial">● Branch only</td>
+          <td class="partial">● Team only</td>
+          <td class="partial">● Own only</td>
+          <td class="partial">● Own only</td>
+        </tr>
+        <tr>
+          <td>Profile Mind Map</td>
+          <td class="check">✓</td>
+          <td class="check">✓</td>
+          <td class="check">✓</td>
+          <td class="check">✓ Own</td>
+          <td class="check">✓ Own</td>
+        </tr>
+        <tr>
+          <td>People Directory</td>
+          <td class="check">✓</td>
+          <td class="check">✓</td>
+          <td class="partial">● Team only</td>
+          <td class="cross">✗</td>
+          <td class="cross">✗</td>
+        </tr>
+        <tr>
+          <td>Create / Delete Users</td>
+          <td class="check">✓</td>
+          <td class="check">✓</td>
+          <td class="cross">✗</td>
+          <td class="cross">✗</td>
+          <td class="cross">✗</td>
+        </tr>
+        <tr>
+          <td>Finance / Invoices</td>
+          <td class="check">✓</td>
+          <td class="check">✓</td>
+          <td class="cross">✗</td>
+          <td class="cross">✗</td>
+          <td class="partial">● Own invoices</td>
+        </tr>
+        <tr>
+          <td>Submit Reports</td>
+          <td class="cross">✗</td>
+          <td class="cross">✗</td>
+          <td class="check">✓</td>
+          <td class="check">✓</td>
+          <td class="cross">✗</td>
+        </tr>
+        <tr>
+          <td>Audit Log</td>
+          <td class="check">✓</td>
+          <td class="check">✓</td>
+          <td class="cross">✗</td>
+          <td class="cross">✗</td>
+          <td class="cross">✗</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- SPRINTS -->
+<section id="sprints">
+  <div class="section-tag">09 · Roadmap</div>
+  <h2>Sprint Roadmap — 16 Days</h2>
+  <p class="section-desc">8 focused sprints building the complete hierarchy + mind map system from Firestore chain fields up to the full UI. Each sprint ships a testable feature.</p>
+
+  <div class="roadmap">
+    <div class="sprint-row">
+      <div><div class="sprint-label">Sprint 1</div><div class="sprint-days">Days 1–2</div></div>
+      <div style="font-size:22px">🔗</div>
+      <div>
+        <div class="sprint-desc"><strong>ownerId Chain</strong> — Add ownerId to createUser flow. Update DataContext with queryByOwner() for cross-branch owner queries.</div>
+        <div class="sprint-bar-wrap"><div class="sprint-bar" style="width:100%"></div></div>
+      </div>
+    </div>
+    <div class="sprint-row">
+      <div><div class="sprint-label">Sprint 2</div><div class="sprint-days">Days 3–4</div></div>
+      <div style="font-size:22px">🔐</div>
+      <div>
+        <div class="sprint-desc"><strong>ProtectedRoute</strong> — Role-based route guards in MainApp. Unauthorized redirect, role array check per screen.</div>
+        <div class="sprint-bar-wrap"><div class="sprint-bar" style="width:100%"></div></div>
+      </div>
+    </div>
+    <div class="sprint-row">
+      <div><div class="sprint-label">Sprint 3</div><div class="sprint-days">Days 5–7</div></div>
+      <div style="font-size:22px">🕸</div>
+      <div>
+        <div class="sprint-desc"><strong>ProfileMindMap.jsx</strong> — Radial SVG component. 3 rings, angular distribution, connector lines, entrance animation, clickable nodes.</div>
+        <div class="sprint-bar-wrap"><div class="sprint-bar" style="width:85%"></div></div>
+      </div>
+    </div>
+    <div class="sprint-row">
+      <div><div class="sprint-label">Sprint 4</div><div class="sprint-days">Days 8–9</div></div>
+      <div style="font-size:22px">👤</div>
+      <div>
+        <div class="sprint-desc"><strong>UniversalProfileScreen.jsx</strong> — Unified profile layout for all 5 roles. Header + columns + ProfileMindMap + 6-tab bar + edit mode.</div>
+        <div class="sprint-bar-wrap"><div class="sprint-bar" style="width:75%"></div></div>
+      </div>
+    </div>
+    <div class="sprint-row">
+      <div><div class="sprint-label">Sprint 5</div><div class="sprint-days">Days 10–11</div></div>
+      <div style="font-size:22px">🌳</div>
+      <div>
+        <div class="sprint-desc"><strong>OrgChartScreen rebuild</strong> — Owner-aware tree, expanded from fixed currentUser bug. Full hierarchy with search, filter, print.</div>
+        <div class="sprint-bar-wrap"><div class="sprint-bar" style="width:60%"></div></div>
+      </div>
+    </div>
+    <div class="sprint-row">
+      <div><div class="sprint-label">Sprint 6</div><div class="sprint-days">Day 12</div></div>
+      <div style="font-size:22px">👥</div>
+      <div>
+        <div class="sprint-desc"><strong>PeopleDirectoryScreen.jsx</strong> — Searchable grid of all users with role badge filters, click-through to profile.</div>
+        <div class="sprint-bar-wrap"><div class="sprint-bar" style="width:50%"></div></div>
+      </div>
+    </div>
+    <div class="sprint-row">
+      <div><div class="sprint-label">Sprint 7</div><div class="sprint-days">Days 13–14</div></div>
+      <div style="font-size:22px">🗺</div>
+      <div>
+        <div class="sprint-desc"><strong>MainApp routes</strong> — Add /profile/:id, /people, /orgchart routes. Navigation sidebar entries. Role guards connected.</div>
+        <div class="sprint-bar-wrap"><div class="sprint-bar" style="width:40%"></div></div>
+      </div>
+    </div>
+    <div class="sprint-row">
+      <div><div class="sprint-label">Sprint 8</div><div class="sprint-days">Days 15–16</div></div>
+      <div style="font-size:22px">🔧</div>
+      <div>
+        <div class="sprint-desc"><strong>V5 Crash Fixes</strong> — 5 context mismatch bugs: updateCommLog, submitReport, sendMessage/markRead, logAction, deleteTask names.</div>
+        <div class="sprint-bar-wrap"><div class="sprint-bar" style="width:30%"></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- DELIVERABLES -->
+<section id="deliverables">
+  <div class="section-tag">10 · Deliverables</div>
+  <h2>What Gets Built</h2>
+  <p class="section-desc">8 concrete deliverables that transform QMEX from a flat app into a living organizational graph where every person has an identity, relationships, and a mind map.</p>
+
+  <div class="deliverables">
+    <div class="del-item">
+      <div class="del-icon">🕸</div>
+      <div>
+        <div class="del-title">ProfileMindMap.jsx</div>
+        <div class="del-desc">Reusable radial SVG component. 3 rings, animated, clickable. Works for all 5 roles.</div>
+      </div>
+    </div>
+    <div class="del-item">
+      <div class="del-icon">👤</div>
+      <div>
+        <div class="del-title">UniversalProfileScreen.jsx</div>
+        <div class="del-desc">Single profile screen that adapts to owner, admin, team leader, employee, client roles.</div>
+      </div>
+    </div>
+    <div class="del-item">
+      <div class="del-icon">🌳</div>
+      <div>
+        <div class="del-title">OrgChartScreen.jsx (rebuilt)</div>
+        <div class="del-desc">Full hierarchy tree, owner-aware, live from Firestore, searchable, filterable, printable.</div>
+      </div>
+    </div>
+    <div class="del-item">
+      <div class="del-icon">👥</div>
+      <div>
+        <div class="del-title">PeopleDirectoryScreen.jsx</div>
+        <div class="del-desc">Searchable grid of all org members with role filters and click-through to profiles.</div>
+      </div>
+    </div>
+    <div class="del-item">
+      <div class="del-icon">🔗</div>
+      <div>
+        <div class="del-title">DataContext — queryByOwner()</div>
+        <div class="del-desc">New function enabling owner to query across all branches via ownerId field.</div>
+      </div>
+    </div>
+    <div class="del-item">
+      <div class="del-icon">📝</div>
+      <div>
+        <div class="del-title">ActionsContext — submitReport()</div>
+        <div class="del-desc">Missing function added. Writes to reports/{id} with taskId, text, submittedBy, adminId.</div>
+      </div>
+    </div>
+    <div class="del-item">
+      <div class="del-icon">🔐</div>
+      <div>
+        <div class="del-title">ProtectedRoute Component</div>
+        <div class="del-desc">Role-based route guard. Wraps screens with allowedRoles[] check. Redirects unauthorized.</div>
+      </div>
+    </div>
+    <div class="del-item">
+      <div class="del-icon">🔧</div>
+      <div>
+        <div class="del-title">V5 Context Crash Fixes</div>
+        <div class="del-desc">5 mismatch bugs eliminated: updateCommLog, submitReport, sendMessage, logAction, deleteTask.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div>Built for <strong>QMEX</strong> · React 18.3 + Firebase 11 + Vite 5 + React Router DOM 7</div>
+  <div style="margin-top:8px">Architecture Master Plan V2 · March 2026</div>
+</footer>
+
+<script>
+  // Smooth scroll for nav
+  document.querySelectorAll('nav a').forEach(a => {
+    a.addEventListener('click', e => {
+      e.preventDefault();
+      document.querySelector(a.getAttribute('href'))?.scrollIntoView({ behavior: 'smooth' });
+    });
+  });
+
+  // Active nav highlight
+  const sections = document.querySelectorAll('section[id]');
+  const navLinks = document.querySelectorAll('nav a');
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        navLinks.forEach(l => l.classList.remove('active'));
+        const link = document.querySelector(`nav a[href="#${entry.target.id}"]`);
+        if (link) link.classList.add('active');
+      }
+    });
+  }, { threshold: 0.3 });
+  sections.forEach(s => observer.observe(s));
+</script>
+</body>
+</html>
